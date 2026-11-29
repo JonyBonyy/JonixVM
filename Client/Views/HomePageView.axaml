@@ -123,7 +123,8 @@
                                     Background="#20FFFFFF"
                                     Padding="15,0,0,0" />
 
-                            <Button Content="Log In"
+                            <Button x:Name="AuthButton"
+                                    Content="Log In"
                                     Click="LoginButtonClick"
                                     FontSize="16"
                                     FontWeight="Bold"

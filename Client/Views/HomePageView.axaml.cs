@@ -33,6 +33,13 @@ public partial class HomePageView : UserControl
     {
         InitializeComponent();
         InitializeHardwareLimits();
+        UpdateAuthButton();
+    }
+
+    public void UpdateAuthButton()
+    {
+        bool isLoggedIn = !string.IsNullOrWhiteSpace(MainWindow.CurrentUser);
+        AuthButton.Content = isLoggedIn ? "Log Out" : "Log In";
     }
 
     // --- Cloud VM Server Sync ---
@@ -624,10 +631,19 @@ public partial class HomePageView : UserControl
     private void LoginButtonClick(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;
-        if (window != null)
+        if (window == null) return;
+
+        if (!string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+        {
+            MainWindow.CurrentUser = null;
+            _cloudVms.Clear();
+            MainWindow.SavedHomePage = null;
+        }
+        else
         {
             MainWindow.SavedHomePage = this;
-            window.Content = MainWindow.StartScreenContent;
         }
+
+        window.Content = MainWindow.StartScreenContent;
     }
 }
