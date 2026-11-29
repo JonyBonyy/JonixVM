@@ -627,6 +627,18 @@ public partial class HomePageView : UserControl
             SummaryKvm.Text = (KvmCheckBox.IsChecked ?? false) ? "Enabled" : "Disabled";
         }
     }
+    
+    private void CloudForm_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && CreateCloudVmButton.IsEnabled)
+            CreateCloudVmButton_Click(sender, e);
+    }
+
+    private void LocalForm_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && NextStepButton.IsEnabled)
+            NextStepButton_Click(sender, e);
+    }
 
     private void LoginButtonClick(object? sender, RoutedEventArgs e)
     {

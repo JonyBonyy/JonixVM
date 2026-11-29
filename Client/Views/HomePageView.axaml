@@ -181,6 +181,7 @@
 
                     <!-- New / Edit Local VM Wizard: Hidden by default -->
                     <Border x:Name="CreateVmForm"
+                            KeyDown="CloudForm_KeyDown"
                             IsVisible="False"
                             Width="480"
                             Height="395"
@@ -524,6 +525,8 @@
                             <Button x:Name="CreateCloudVmButton"
                                     Content="Create Cloud VM"
                                     Click="CreateCloudVmButton_Click"
+                                    KeyDown="CloudForm_KeyDown"
+                                    IsDefault="True"
                                     IsEnabled="False"
                                     HorizontalAlignment="Stretch"
                                     HorizontalContentAlignment="Center"

@@ -3,6 +3,7 @@ using Avalonia.Interactivity;
 using System;
 using System.Text;
 using System.Net.Sockets;
+using Avalonia.Input;
 using System.Threading.Tasks;
 
 namespace Client.Views;
@@ -21,6 +22,12 @@ public partial class LoginView : UserControl
         {
             window.Content = MainWindow.StartScreenContent;
         }
+    }
+    
+    private void Login_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+            SubmitLogin_Click(sender, e);
     }
 
     private async void SubmitLogin_Click(object? sender, RoutedEventArgs e)

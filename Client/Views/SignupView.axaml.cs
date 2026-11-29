@@ -4,6 +4,7 @@ using System;
 using System.Text;
 using System.Net.Sockets;
 using System.Threading.Tasks;
+using Avalonia.Input;
 
 namespace Client.Views;
 
@@ -23,8 +24,14 @@ public partial class SignupView : UserControl
             window.Content = MainWindow.StartScreenContent;
         }
     }
+    
+    private void Signup_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+            SubmitSignup_Click(sender, e);
+    }
 
-    private async void SubmitSignin_Click(object? sender, RoutedEventArgs e)
+    private async void SubmitSignup_Click(object? sender, RoutedEventArgs e)
     {
         // 1. Read the input data from the UI
         string username = Username.Text ?? "";
