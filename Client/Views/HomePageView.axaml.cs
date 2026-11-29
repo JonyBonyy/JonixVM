@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Client.Managers;
 using Client.Models;
 
 namespace Client.Views;
@@ -23,6 +25,7 @@ public partial class HomePageView : UserControl
 
     private bool _showingCloud = true;
     private VmConfig? _editingVm;
+    private readonly CloudVmClient _cloudVmClient = new();
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
 
@@ -30,6 +33,28 @@ public partial class HomePageView : UserControl
     {
         InitializeComponent();
         InitializeHardwareLimits();
+    }
+
+    // --- Cloud VM Server Sync ---
+
+    public async Task LoadCloudVmsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
+
+        var loaded = await _cloudVmClient.LoadCloudVmsAsync(MainWindow.CurrentUser);
+
+        _cloudVms.Clear();
+        _cloudVms.AddRange(loaded);
+
+        if (VmGridView.IsVisible && _showingCloud)
+            RenderVmCards();
+    }
+
+    private async Task SaveCloudVmsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
+
+        await _cloudVmClient.SaveCloudVmsAsync(MainWindow.CurrentUser, _cloudVms);
     }
 
     private void InitializeHardwareLimits()
@@ -117,9 +142,14 @@ public partial class HomePageView : UserControl
 
         bool wasCloud = _editingVm.IsCloud;
         if (wasCloud)
+        {
             _cloudVms.Remove(_editingVm);
+            _ = SaveCloudVmsAsync();
+        }
         else
+        {
             _localVms.Remove(_editingVm);
+        }
 
         _editingVm = null;
         ShowVmGrid(isCloud: wasCloud);
@@ -391,6 +421,7 @@ public partial class HomePageView : UserControl
             });
         }
 
+        _ = SaveCloudVmsAsync();
         ShowVmGrid(isCloud: true);
     }
 

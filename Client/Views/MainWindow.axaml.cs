@@ -7,6 +7,7 @@ public partial class MainWindow : Window
 {
     public static object? StartScreenContent;
     public static HomePageView? SavedHomePage;
+    public static string? CurrentUser;
 
     public MainWindow()
     {

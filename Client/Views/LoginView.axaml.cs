@@ -13,13 +13,12 @@ public partial class LoginView : UserControl
     {
         InitializeComponent();
     }
-    
+
     private void BackButton_Click(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window != null)
         {
-            // Instantly swap the view back to the saved start screen
             window.Content = MainWindow.StartScreenContent;
         }
     }
@@ -37,36 +36,37 @@ public partial class LoginView : UserControl
 
         try
         {
-            //instead of writing client.Close(); at the end I used using so it will close it by itself whan the task is finished.
             using TcpClient client = new TcpClient();
             await client.ConnectAsync("127.0.0.1", 5000);
-            
+
             string credentials = $"{username}:{password}";
             byte[] credentialsBytes = Encoding.UTF8.GetBytes(credentials);
             byte[] payload = new byte[credentialsBytes.Length + 1];
-            
+
             payload[0] = 1;
             Array.Copy(credentialsBytes, 0, payload, 1, credentialsBytes.Length);
-            
+
             NetworkStream stream = client.GetStream();
             await stream.WriteAsync(payload, 0, payload.Length);
             Console.WriteLine("Binary request sent to server! Waiting for response...");
 
-            // --- Wait for the server's response ---
             byte[] responseBuffer = new byte[1];
             int bytesRead = await stream.ReadAsync(responseBuffer, 0, responseBuffer.Length);
 
             if (bytesRead > 0 && responseBuffer[0] == 1) // 1 means Success
             {
                 Console.WriteLine("Server approved! Navigating to Home Page...");
-                
-                // Navigate to the HomePageView safely on the UI thread
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                MainWindow.CurrentUser = username;
+
+                Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
                 {
                     var window = TopLevel.GetTopLevel(this) as Window;
                     if (window != null)
                     {
-                        window.Content = new HomePageView();
+                        var homePage = new HomePageView();
+                        MainWindow.SavedHomePage = homePage;
+                        window.Content = homePage;
+                        await homePage.LoadCloudVmsAsync();
                     }
                 });
             }

@@ -1,15 +1,13 @@
-using Npgsql;
 using System;
 using System.Threading.Tasks;
+using Npgsql;
 
 namespace Server.Managers;
 
 public class DatabaseManager
 {
-    // Update the password to match the actual PostgreSQL setup
-    private readonly string _connectionString = "Host=127.0.0.1;Username=postgres;Password=YOUR_PASSWORD;Database=jonixvm";
+    private readonly string _connectionString = "Host=localhost;Port=5432;Username=postgres;Password=1Jonix2VM3;Database=jonixvm";
 
-    // A simple method to verify the server can talk to the database
     public async Task<bool> TestConnectionAsync()
     {
         try
