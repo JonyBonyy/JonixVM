@@ -38,6 +38,15 @@
             <Setter Property="Background" Value="#5A7D8E" />
             <Setter Property="Foreground" Value="White" />
         </Style>
+
+        <!-- Delete Trash Button Hover -->
+        <Style Selector="Button.delete-vm /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="Button.delete-vm:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#FDECEC" />
+        </Style>
     </UserControl.Styles>
 
     <Panel>
@@ -208,7 +217,22 @@
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
 
-                                <Border Grid.Column="2" Width="30" />
+                                <Panel Grid.Column="2" Width="32">
+                                    <Button x:Name="DeleteLocalVmButton"
+                                            Classes="delete-vm"
+                                            Click="DeleteVmButton_Click"
+                                            IsVisible="False"
+                                            Width="32" Height="32"
+                                            Padding="0"
+                                            HorizontalContentAlignment="Center"
+                                            VerticalContentAlignment="Center"
+                                            VerticalAlignment="Top"
+                                            Cursor="Hand">
+                                        <PathIcon Data="M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19V4Z"
+                                                  Width="16" Height="16"
+                                                  Foreground="#D9534F" />
+                                    </Button>
+                                </Panel>
                             </Grid>
 
                             <!-- Row 1: Step Content -->
@@ -447,7 +471,22 @@
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
 
-                                <Border Grid.Column="2" Width="30" />
+                                <Panel Grid.Column="2" Width="32">
+                                    <Button x:Name="DeleteCloudVmButton"
+                                            Classes="delete-vm"
+                                            Click="DeleteVmButton_Click"
+                                            IsVisible="False"
+                                            Width="32" Height="32"
+                                            Padding="0"
+                                            HorizontalContentAlignment="Center"
+                                            VerticalContentAlignment="Center"
+                                            VerticalAlignment="Top"
+                                            Cursor="Hand">
+                                        <PathIcon Data="M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19V4Z"
+                                                  Width="16" Height="16"
+                                                  Foreground="#D9534F" />
+                                    </Button>
+                                </Panel>
                             </Grid>
 
                             <!-- VM Name + Inline Validation -->
@@ -519,5 +558,63 @@
                       Foreground="White"
                       Background="#5A7D8E"
                       Margin="20,20,0,0" />
+
+        <!-- 4. Delete Confirmation Popup Overlay -->
+        <Border x:Name="DeleteConfirmOverlay"
+                IsVisible="False"
+                Background="#66000000">
+            <Border Width="360"
+                    Background="White"
+                    CornerRadius="16"
+                    Padding="26"
+                    BoxShadow="0 10 30 0 #35000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="18">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Are you sure you want to delete this VM?"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#2A4552"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                        <TextBlock x:Name="DeleteConfirmVmName"
+                                   FontSize="13"
+                                   Foreground="#5A7D8E"
+                                   TextAlignment="Center" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="*, 12, *">
+                        <Button Grid.Column="0"
+                                Content="No"
+                                Click="CancelDeleteVm_Click"
+                                Height="40"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#EAF5F5"
+                                Foreground="#2A4552"
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                CornerRadius="8"
+                                Cursor="Hand" />
+
+                        <Button Grid.Column="2"
+                                Content="Yes"
+                                Click="ConfirmDeleteVm_Click"
+                                Height="40"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#D9534F"
+                                Foreground="White"
+                                FontSize="15"
+                                FontWeight="Bold"
+                                CornerRadius="8"
+                                Cursor="Hand" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Border>
     </Panel>
 </UserControl>

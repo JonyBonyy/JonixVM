@@ -97,6 +97,34 @@ public partial class HomePageView : UserControl
         ShowVmGrid(_showingCloud);
     }
 
+    private void DeleteVmButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_editingVm == null) return;
+
+        DeleteConfirmVmName.Text = $"\"{_editingVm.Name}\" will be permanently removed.";
+        DeleteConfirmOverlay.IsVisible = true;
+    }
+
+    private void CancelDeleteVm_Click(object? sender, RoutedEventArgs e)
+    {
+        DeleteConfirmOverlay.IsVisible = false;
+    }
+
+    private void ConfirmDeleteVm_Click(object? sender, RoutedEventArgs e)
+    {
+        DeleteConfirmOverlay.IsVisible = false;
+        if (_editingVm == null) return;
+
+        bool wasCloud = _editingVm.IsCloud;
+        if (wasCloud)
+            _cloudVms.Remove(_editingVm);
+        else
+            _localVms.Remove(_editingVm);
+
+        _editingVm = null;
+        ShowVmGrid(isCloud: wasCloud);
+    }
+
     private void ShowVmGrid(bool isCloud)
     {
         _showingCloud = isCloud;
@@ -105,6 +133,7 @@ public partial class HomePageView : UserControl
         WelcomeText.IsVisible = false;
         CreateVmForm.IsVisible = false;
         CreateCloudVmForm.IsVisible = false;
+        DeleteConfirmOverlay.IsVisible = false;
         VmGridView.IsVisible = true;
 
         VmGridTitle.Text = isCloud ? "Cloud VMs" : "Local VMs";
@@ -198,7 +227,7 @@ public partial class HomePageView : UserControl
             Content = "⚙",
             Width = 32,
             Height = 32,
-            Padding = new  Thickness(0),
+            Padding = new Thickness(0),
             FontSize = 16,
             Foreground = SolidColorBrush.Parse("#2A4552"),
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -305,6 +334,7 @@ public partial class HomePageView : UserControl
         bool isEditing = existing != null;
         CloudFormTitle.Text = isEditing ? "Edit Cloud VM" : "Create New Cloud VM";
         CreateCloudVmButton.Content = isEditing ? "Save Changes" : "Create Cloud VM";
+        DeleteCloudVmButton.IsVisible = isEditing;
 
         CloudVmNameInput.Text = existing?.Name ?? string.Empty;
         CloudVmNameError.IsVisible = false;
@@ -374,6 +404,7 @@ public partial class HomePageView : UserControl
 
         bool isEditing = existing != null;
         LocalFormTitle.Text = isEditing ? "Edit Local VM" : "Create New Local VM";
+        DeleteLocalVmButton.IsVisible = isEditing;
 
         VmNameInput.Text = existing?.Name ?? string.Empty;
         IsoPathInput.Text = existing?.IsoOrImage ?? string.Empty;
