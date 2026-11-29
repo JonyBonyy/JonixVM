@@ -5,13 +5,13 @@ namespace Client.Views;
 
 public partial class MainWindow : Window
 {
-    // Add this variable to remember the start screen layout
     public static object? StartScreenContent;
+    public static HomePageView? SavedHomePage;
 
     public MainWindow()
     {
         InitializeComponent();
-        
+
         // Save the original UI right after it loads
         StartScreenContent = this.Content;
     }
@@ -28,6 +28,7 @@ public partial class MainWindow : Window
 
     private void NavigateToHomePage_Click(object? sender, RoutedEventArgs e)
     {
-        this.Content = new HomePageView();
+        SavedHomePage ??= new HomePageView();
+        this.Content = SavedHomePage;
     }
 }

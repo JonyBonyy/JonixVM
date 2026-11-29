@@ -23,8 +23,8 @@ public partial class HomePageView : UserControl
 
     private bool _showingCloud = true;
     private VmConfig? _editingVm;
-    private readonly List<VmConfig> _cloudVms = new();
-    private readonly List<VmConfig> _localVms = new();
+    private static readonly List<VmConfig> _cloudVms = new();
+    private static readonly List<VmConfig> _localVms = new();
 
     public HomePageView()
     {
@@ -595,7 +595,7 @@ public partial class HomePageView : UserControl
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window != null)
         {
-            // Instantly swap the view back to the saved start screen
+            MainWindow.SavedHomePage = this;
             window.Content = MainWindow.StartScreenContent;
         }
     }
