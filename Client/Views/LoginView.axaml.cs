@@ -30,14 +30,36 @@ public partial class LoginView : UserControl
             SubmitLogin_Click(sender, e);
     }
 
+    private void Input_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        LoginErrorText.IsVisible = false;
+    }
+
+    private void ShowError(string message)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            LoginErrorText.Text = message;
+            LoginErrorText.IsVisible = true;
+        });
+    }
+
     private async void SubmitLogin_Click(object? sender, RoutedEventArgs e)
     {
-        string username = Username.Text ?? "";
+        LoginErrorText.IsVisible = false;
+
+        string username = Username.Text?.Trim() ?? "";
         string password = Password.Text ?? "";
 
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
-            Console.WriteLine("Please fill in both fields.");
+            ShowError("Please enter a username and password.");
+            return;
+        }
+
+        if (username.Contains(':'))
+        {
+            ShowError("Invalid username or password.");
             return;
         }
 
@@ -63,15 +85,18 @@ public partial class LoginView : UserControl
             if (bytesRead > 0 && responseBuffer[0] == 1) // 1 means Success
             {
                 Console.WriteLine("Server approved! Navigating to Home Page...");
-                MainWindow.CurrentUser = username;
 
                 Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
                 {
+                    MainWindow.CurrentUser = username;
+
                     var window = TopLevel.GetTopLevel(this) as Window;
                     if (window != null)
                     {
-                        var homePage = new HomePageView();
+                        var homePage = MainWindow.SavedHomePage ?? new HomePageView();
                         MainWindow.SavedHomePage = homePage;
+
+                        homePage.UpdateAuthButton();
                         window.Content = homePage;
                         await homePage.LoadCloudVmsAsync();
                     }
@@ -79,12 +104,14 @@ public partial class LoginView : UserControl
             }
             else // 0 means Fail
             {
-                Console.WriteLine("Server rejected the request. Invalid credentials or username taken.");
+                Console.WriteLine("Server rejected the request. Invalid credentials.");
+                ShowError("Invalid username or password.");
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Network error: {ex.Message}");
+            ShowError("Could not connect to the server.");
         }
     }
 }
