@@ -75,14 +75,22 @@ public partial class SignupView : UserControl
             if (bytesRead > 0 && responseBuffer[0] == 1) // 1 means Success
             {
                 Console.WriteLine("Server approved! Navigating to Home Page...");
-                
+
                 // Navigate to the HomePageView safely on the UI thread
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
+                    MainWindow.CurrentUser = username;
+
                     var window = TopLevel.GetTopLevel(this) as Window;
                     if (window != null)
                     {
-                        window.Content = new HomePageView();
+                        var homePage = MainWindow.SavedHomePage ?? new HomePageView();
+                        MainWindow.SavedHomePage = homePage;
+
+                        homePage.UpdateAuthButton();
+                        _ = homePage.LoadCloudVmsAsync();
+
+                        window.Content = homePage;
                     }
                 });
             }
