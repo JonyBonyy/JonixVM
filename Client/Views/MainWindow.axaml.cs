@@ -32,4 +32,14 @@ public partial class MainWindow : Window
         SavedHomePage ??= new HomePageView();
         this.Content = SavedHomePage;
     }
+    
+    private async void GoogleLogin_Click(object? sender, RoutedEventArgs e)
+    {
+        //await HandleOAuthLoginAsync(() => _oauthService.LoginWithGoogleAsync());
+    }
+
+    private async void GitHubLogin_Click(object? sender, RoutedEventArgs e)
+    {
+        //await HandleOAuthLoginAsync(() => _oauthService.LoginWithGitHubAsync());
+    }
 }
