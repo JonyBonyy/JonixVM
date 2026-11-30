@@ -60,7 +60,7 @@
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                             <GradientStop Offset="0" Color="#5A7D8E" />
-                            <GradientStop Offset="1" Color="#2A4552" />
+                            <GradientStop Offset="1" Color="#2A4552" /> <!--#5e9a9e could also be good.-->
                         </LinearGradientBrush>
                     </Border.Background>
 

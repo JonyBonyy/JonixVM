@@ -3,75 +3,157 @@
         xmlns:vm="using:Client.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
         x:Class="Client.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Title="JonixVM"
-        MinHeight="400" MinWidth="750"
-        WindowStartupLocation="CenterScreen"> 
+        MinHeight="450" MinWidth="750"
+        WindowStartupLocation="CenterScreen">
 
     <Design.DataContext>
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <!-- Wrap the entire app in a Panel and apply the gradient here instead -->
     <Panel>
+        <Panel.Styles>
+            <!-- Primary Button Styling (Log In) -->
+            <Style Selector="Button.main-primary /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#5A7D8E" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="CornerRadius" Value="10" />
+            </Style>
+            <Style Selector="Button.main-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#4B6B7A" />
+                <Setter Property="Foreground" Value="White" />
+            </Style>
+            <Style Selector="Button.main-primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#3D5866" />
+                <Setter Property="Foreground" Value="White" />
+            </Style>
+
+            <!-- Secondary Button Styling (Sign Up) -->
+            <Style Selector="Button.main-secondary /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#F4F9FA" />
+                <Setter Property="BorderBrush" Value="#C5DCE2" />
+                <Setter Property="BorderThickness" Value="1.5" />
+                <Setter Property="Foreground" Value="#2A4552" />
+                <Setter Property="CornerRadius" Value="10" />
+            </Style>
+            <Style Selector="Button.main-secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#E6F2F5" />
+                <Setter Property="BorderBrush" Value="#5A7D8E" />
+                <Setter Property="Foreground" Value="#2A4552" />
+            </Style>
+            <Style Selector="Button.main-secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#D6E8EC" />
+                <Setter Property="BorderBrush" Value="#5A7D8E" />
+                <Setter Property="Foreground" Value="#2A4552" />
+            </Style>
+
+            <!-- Guest Button Styling (Continue without) -->
+            <Style Selector="Button.main-guest /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="#5A7D8E" />
+                <Setter Property="CornerRadius" Value="10" />
+            </Style>
+            <Style Selector="Button.main-guest:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#EAF5F5" />
+                <Setter Property="Foreground" Value="#2A4552" />
+            </Style>
+            <Style Selector="Button.main-guest:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#D9ECEE" />
+                <Setter Property="Foreground" Value="#2A4552" />
+            </Style>
+        </Panel.Styles>
+
         <Panel.Background>
-            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,10%">
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
                 <GradientStop Offset="0" Color="#D9F0F0" />
                 <GradientStop Offset="0.5" Color="#EAF5F5" />
                 <GradientStop Offset="1" Color="White" />
             </LinearGradientBrush>
         </Panel.Background>
 
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="40">
-                
-            <TextBlock Text="JonixVM"
-                       FontSize="75"
-                       FontWeight="SemiBold"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Foreground="#2A4552">
-                       
-            </TextBlock>
-            
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="15">
-                
-                <Button Content="Log In"
-                        Click="NavigateToLogin_Click"
-                        Width="300" Height="50"
-                        Background="#5A7D8E"
-                        Foreground="White"
-                        FontSize="16"
-                        FontWeight="Bold"
-                        CornerRadius="8" 
-                        HorizontalContentAlignment="Center"
-                        VerticalContentAlignment="Center"/>
-                
-                <Button Content="Sign up" 
-                        Click="NavigateToSignup_Click"
-                        Width="300" Height="50"
-                        Background="#5A7D8E"
-                        Foreground="White"
-                        FontSize="16"
-                        FontWeight="Bold"
-                        CornerRadius="8"
-                        HorizontalContentAlignment="Center"
-                        VerticalContentAlignment="Center"/>
+        <!-- Centered Welcome Card -->
+        <Border Width="420"
+                Background="White"
+                CornerRadius="18"
+                Padding="38,36"
+                BoxShadow="0 12 32 0 #1F2A4552"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
 
-                <Button Content="Continue without"
+            <StackPanel Spacing="22">
+
+                <!-- Brand Header -->
+                <StackPanel Spacing="6" Margin="0,0,0,-10">
+                    <TextBlock Text="JonixVM"
+                               FontSize="44"
+                               FontWeight="Bold"
+                               Foreground="#2A4552"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+                
+                <Grid ColumnDefinitions="*, Auto, *" Margin="0,0">
+                    <Border Grid.Column="0" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               FontSize="12"
+                               Foreground="#8CA4B0"/>
+                    <Border Grid.Column="2" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Primary & Secondary Auth Buttons -->
+                <StackPanel Spacing="12">
+                    <Button Classes="main-primary"
+                            Content="Log In"
+                            Click="NavigateToLogin_Click"
+                            IsDefault="True"
+                            HorizontalAlignment="Stretch"
+                            Height="46"
+                            FontSize="16"
+                            FontWeight="Bold"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Cursor="Hand" />
+
+                    <Button Classes="main-secondary"
+                            Content="Create Account"
+                            Click="NavigateToSignup_Click"
+                            HorizontalAlignment="Stretch"
+                            Height="46"
+                            FontSize="16"
+                            FontWeight="Bold"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Cursor="Hand" />
+                </StackPanel>
+
+                <!-- Divider -->
+                <Grid ColumnDefinitions="*, Auto, *" Margin="0,-4">
+                    <Border Grid.Column="0" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="or"
+                               FontSize="12"
+                               Foreground="#8CA4B0"
+                               Margin="12,0"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="2" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Guest Mode -->
+                <Button Classes="main-guest"
+                        Content="Continue without"
                         Click="NavigateToHomePage_Click"
-                        Width="300" Height="50"
-                        Background="Transparent"
-                        Foreground="#1a1a2e"
-                        FontSize="15"
+                        HorizontalAlignment="Stretch"
+                        Height="40"
+                        FontSize="14"
                         FontWeight="SemiBold"
-                        CornerRadius="8"
                         HorizontalContentAlignment="Center"
-                        VerticalContentAlignment="Center"/>
-                        
+                        VerticalContentAlignment="Center"
+                        Cursor="Hand" />
+
             </StackPanel>
-        </StackPanel>
+        </Border>
     </Panel>
 </Window>

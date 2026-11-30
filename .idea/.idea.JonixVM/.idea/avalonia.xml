@@ -4,6 +4,7 @@
     <option name="projectPerEditor">
       <map>
         <entry key="Client/App.axaml" value="Client/Client.csproj" />
+        <entry key="Client/Views/CreateAccountView.axaml" value="Client/Client.csproj" />
         <entry key="Client/Views/HomePageView.axaml" value="Client/Client.csproj" />
         <entry key="Client/Views/LoginView.axaml" value="Client/Client.csproj" />
         <entry key="Client/Views/MainWindow.axaml" value="Client/Client.csproj" />

@@ -24,7 +24,7 @@ public partial class MainWindow : Window
 
     private void NavigateToSignup_Click(object? sender, RoutedEventArgs e)
     {
-        this.Content = new SignupView();
+        this.Content = new CreateAccountView();
     }
 
     private void NavigateToHomePage_Click(object? sender, RoutedEventArgs e)
