@@ -171,6 +171,7 @@ public partial class HomePageView : UserControl
         CreateVmForm.IsVisible = false;
         CreateCloudVmForm.IsVisible = false;
         DeleteConfirmOverlay.IsVisible = false;
+        LoginRequiredOverlay.IsVisible = false;
         VmGridView.IsVisible = true;
 
         VmGridTitle.Text = isCloud ? "Cloud VMs" : "Local VMs";
@@ -338,9 +339,19 @@ public partial class HomePageView : UserControl
         {
             _editingVm = null;
             if (_showingCloud)
+            {
+                if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+                {
+                    LoginRequiredOverlay.IsVisible = true;
+                    return;
+                }
+
                 OpenCloudCreateForm();
+            }
             else
+            {
                 OpenLocalCreateForm();
+            }
         };
 
         return button;
@@ -367,7 +378,7 @@ public partial class HomePageView : UserControl
         VmGridView.IsVisible = false;
         CreateVmForm.IsVisible = false;
         CreateCloudVmForm.IsVisible = true;
-
+        
         bool isEditing = existing != null;
         CloudFormTitle.Text = isEditing ? "Edit Cloud VM" : "Create New Cloud VM";
         CreateCloudVmButton.Content = isEditing ? "Save Changes" : "Create Cloud VM";
@@ -640,6 +651,23 @@ public partial class HomePageView : UserControl
             NextStepButton_Click(sender, e);
     }
 
+    private void CancelLoginRequired_Click(object? sender, RoutedEventArgs e)
+    {
+        LoginRequiredOverlay.IsVisible = false;
+    }
+
+    private void GoToMainWindowFromPopup_Click(object? sender, RoutedEventArgs e)
+    {
+        LoginRequiredOverlay.IsVisible = false;
+
+        var window = TopLevel.GetTopLevel(this) as Window;
+        if (window != null)
+        {
+            MainWindow.SavedHomePage = this;
+            window.Content = MainWindow.StartScreenContent;
+        }
+    }
+    
     private void LoginButtonClick(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;

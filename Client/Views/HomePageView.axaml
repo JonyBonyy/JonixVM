@@ -620,5 +620,62 @@
                 </StackPanel>
             </Border>
         </Border>
+        <!-- 5. Login Required Popup Overlay -->
+        <Border x:Name="LoginRequiredOverlay"
+                IsVisible="False"
+                Background="#66000000">
+            <Border Width="360"
+                    Background="White"
+                    CornerRadius="16"
+                    Padding="26"
+                    BoxShadow="0 10 30 0 #35000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="18">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Login Required"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#2A4552"
+                                   TextAlignment="Center" />
+                        <TextBlock Text="You must be logged in to create a Cloud VM."
+                                   FontSize="13"
+                                   Foreground="#5A7D8E"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="*, 12, *">
+                        <Button Grid.Column="0"
+                                Content="Cancel"
+                                Click="CancelLoginRequired_Click"
+                                Height="40"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#EAF5F5"
+                                Foreground="#2A4552"
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                CornerRadius="8"
+                                Cursor="Hand" />
+
+                        <Button Grid.Column="2"
+                                Content="Log In"
+                                Click="GoToMainWindowFromPopup_Click"
+                                Height="40"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#5A7D8E"
+                                Foreground="White"
+                                FontSize="15"
+                                FontWeight="Bold"
+                                CornerRadius="8"
+                                Cursor="Hand" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Border>
     </Panel>
 </UserControl>
