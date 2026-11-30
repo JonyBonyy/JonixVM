@@ -31,17 +31,51 @@ public partial class SignupView : UserControl
             SubmitSignup_Click(sender, e);
     }
 
+    private void Input_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        SignupErrorText.IsVisible = false;
+    }
+
+    private void ShowError(string message)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            SignupErrorText.Text = message;
+            SignupErrorText.IsVisible = true;
+        });
+    }
+
     private async void SubmitSignup_Click(object? sender, RoutedEventArgs e)
     {
+        SignupErrorText.IsVisible = false;
+
         // 1. Read the input data from the UI
-        string username = Username.Text ?? "";
+        string username = Username.Text?.Trim() ?? "";
         string password = Password.Text ?? "";
         string confirm = ConfirmPassword.Text ?? "";
 
-        // 2. Basic validation to check if passwords match
+        // 2. Basic validation
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            ShowError("Please enter a username and password.");
+            return;
+        }
+
+        if (username.Contains(':'))
+        {
+            ShowError("Username cannot contain ':'.");
+            return;
+        }
+
+        if (password.Length < 8)
+        {
+            ShowError("Password must be at least 8 characters long.");
+            return;
+        }
+
         if (password != confirm)
         {
-            Console.WriteLine("Passwords do not match");
+            ShowError("Passwords do not match.");
             return; 
         }
 
@@ -53,7 +87,7 @@ public partial class SignupView : UserControl
     {
         try
         {
-            //instead of writing client.Close(); at the end I used using so it will close it by itself whan the task is finished.
+            // instead of writing client.Close(); at the end I used using so it will close it by itself when the task is finished.
             using TcpClient client = new TcpClient();
             await client.ConnectAsync("127.0.0.1", 5000);
             
@@ -97,11 +131,13 @@ public partial class SignupView : UserControl
             else // 0 means Fail
             {
                 Console.WriteLine("Server rejected the request. Invalid credentials or username taken.");
+                ShowError("This username is already taken.");
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Network error: {ex.Message}");
+            ShowError("Could not connect to the server.");
         }
     }
 }
