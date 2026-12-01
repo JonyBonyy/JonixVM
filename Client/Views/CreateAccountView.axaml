@@ -101,24 +101,24 @@
                                Foreground="#2A4552"
                                HorizontalAlignment="Center" />
                 </StackPanel>
-                
+
                 <Grid ColumnDefinitions="*, Auto, *" Margin="0,0">
                     <Border Grid.Column="0" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                FontSize="12"
-                               Foreground="#8CA4B0"/>
+                               Foreground="#8CA4B0" />
                     <Border Grid.Column="2" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
                 </Grid>
 
-                <!-- Username Field -->
+                <!-- Email Field -->
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Username"
+                    <TextBlock Text="Email"
                                FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="#2A4552" />
                     <TextBox x:Name="Username"
                              Classes="auth-input"
-                             Watermark="Choose a username"
+                             Watermark="Enter your Email"
                              TextChanged="Input_TextChanged" />
                 </StackPanel>
 

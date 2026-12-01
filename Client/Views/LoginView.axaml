@@ -43,6 +43,31 @@
             <Setter Property="Background" Value="#D9ECEE" />
         </Style>
 
+        <!-- Inline Link Button Styling -->
+        <Style Selector="Button.link-btn /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#5A7D8E" />
+        </Style>
+        <Style Selector="Button.link-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#2A4552" />
+        </Style>
+
+        <!-- Secondary Action Button Styling -->
+        <Style Selector="Button.auth-secondary /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#EAF5F5" />
+            <Setter Property="Foreground" Value="#2A4552" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="Button.auth-secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#D9ECEE" />
+            <Setter Property="Foreground" Value="#2A4552" />
+        </Style>
+        <Style Selector="Button.auth-secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#C7E1E4" />
+            <Setter Property="Foreground" Value="#2A4552" />
+        </Style>
+
         <!-- Primary Button Styling -->
         <Style Selector="Button.auth-primary /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#5A7D8E" />
@@ -95,66 +120,181 @@
 
                 <!-- Header -->
                 <StackPanel Spacing="6" Margin="0,0,0,-10">
-                    <TextBlock Text="Log In"
+                    <TextBlock x:Name="HeaderTitle"
+                               Text="Log In"
                                FontSize="35"
                                FontWeight="Bold"
                                Foreground="#2A4552"
                                HorizontalAlignment="Center" />
                 </StackPanel>
-                
+
                 <Grid ColumnDefinitions="*, Auto, *" Margin="0,0">
                     <Border Grid.Column="0" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                FontSize="12"
-                               Foreground="#8CA4B0"/>
+                               Foreground="#8CA4B0" />
                     <Border Grid.Column="2" Height="1" Background="#E3EFF2" VerticalAlignment="Center" />
                 </Grid>
 
-                <!-- Username Field -->
-                <StackPanel Spacing="6">
-                    <TextBlock Text="Username"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="#2A4552" />
-                    <TextBox x:Name="Username"
-                             Classes="auth-input"
-                             Watermark="Enter your username"
-                             TextChanged="Input_TextChanged" />
+                <!-- Standard Log In Panel -->
+                <StackPanel x:Name="LoginFieldsPanel" Spacing="16">
+                    <!-- Email Field -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Email"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="#2A4552" />
+                        <TextBox x:Name="Username"
+                                 Classes="auth-input"
+                                 Watermark="Enter your Email"
+                                 TextChanged="Input_TextChanged" />
+                    </StackPanel>
+
+                    <!-- Password Field -->
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*, Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="Password"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="#2A4552"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Classes="link-btn"
+                                    Content="Forgot password?"
+                                    Click="ForgotPassword_Click"
+                                    Focusable="False"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Padding="0"
+                                    Cursor="Hand" />
+                        </Grid>
+
+                        <Panel>
+                            <TextBox x:Name="Password"
+                                     Classes="auth-input"
+                                     Padding="14,0,42,0"
+                                     Watermark="Enter your password"
+                                     PasswordChar="•"
+                                     TextChanged="Input_TextChanged" />
+                            <Button Classes="eye-btn"
+                                    Click="TogglePassword_Click"
+                                    Focusable="False"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,6,0"
+                                    Width="32" Height="32"
+                                    Padding="0"
+                                    HorizontalContentAlignment="Center"
+                                    VerticalContentAlignment="Center"
+                                    Cursor="Hand">
+                                <PathIcon x:Name="PasswordEyeIcon"
+                                          Width="18" Height="18"
+                                          Foreground="#5A7D8E"
+                                          Data="M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z" />
+                            </Button>
+                        </Panel>
+                    </StackPanel>
+
+                    <Button Classes="auth-primary"
+                            Content="Log In"
+                            Click="SubmitLogin_Click"
+                            KeyDown="Login_KeyDown"
+                            IsDefault="True"
+                            HorizontalAlignment="Stretch"
+                            Height="46"
+                            Margin="0,4,0,0"
+                            FontSize="16"
+                            FontWeight="Bold"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Cursor="Hand" />
                 </StackPanel>
 
-                <!-- Password Field -->
-                <StackPanel Spacing="6">
-                    <TextBlock Text="Password"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="#2A4552" />
-                    <Panel>
-                        <TextBox x:Name="Password"
+                <!-- Forgot Password Panel -->
+                <StackPanel x:Name="ForgotPasswordPanel" Spacing="14" IsVisible="False">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Email"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="#2A4552" />
+                        <TextBox x:Name="ResetEmail"
                                  Classes="auth-input"
-                                 Padding="14,0,42,0"
-                                 Watermark="Enter your password"
-                                 PasswordChar="•"
+                                 Watermark="Enter your Email"
                                  TextChanged="Input_TextChanged" />
-                        <Button Classes="eye-btn"
-                                Click="TogglePassword_Click"
-                                Focusable="False"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Margin="0,0,6,0"
-                                Width="32" Height="32"
-                                Padding="0"
+                    </StackPanel>
+
+                    <Button x:Name="SendCodeButton"
+                            Classes="auth-secondary"
+                            Content="Send 6-Digit Reset Code"
+                            Click="SendResetCode_Click"
+                            HorizontalAlignment="Stretch"
+                            Height="42"
+                            FontSize="14"
+                            FontWeight="Bold"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Cursor="Hand" />
+
+                    <!-- Shown after reset code is sent -->
+                    <StackPanel x:Name="VerifyResetPanel" Spacing="14" IsVisible="False">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="6-Digit Code"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="#2A4552" />
+                            <TextBox x:Name="ResetCode"
+                                     Classes="auth-input"
+                                     Watermark="Enter code from email"
+                                     MaxLength="6"
+                                     TextChanged="Input_TextChanged" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="New Password"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="#2A4552" />
+                            <Panel>
+                                <TextBox x:Name="NewPassword"
+                                         Classes="auth-input"
+                                         Padding="14,0,42,0"
+                                         Watermark="At least 8 characters"
+                                         PasswordChar="•"
+                                         TextChanged="Input_TextChanged" />
+                                <Button Classes="eye-btn"
+                                        Click="ToggleNewPassword_Click"
+                                        Focusable="False"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,6,0"
+                                        Width="32" Height="32"
+                                        Padding="0"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Cursor="Hand">
+                                    <PathIcon x:Name="NewPasswordEyeIcon"
+                                              Width="18" Height="18"
+                                              Foreground="#5A7D8E"
+                                              Data="M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z" />
+                                </Button>
+                            </Panel>
+                        </StackPanel>
+
+                        <Button Classes="auth-primary"
+                                Content="Update Password"
+                                Click="ConfirmResetPassword_Click"
+                                HorizontalAlignment="Stretch"
+                                Height="46"
+                                FontSize="16"
+                                FontWeight="Bold"
                                 HorizontalContentAlignment="Center"
                                 VerticalContentAlignment="Center"
-                                Cursor="Hand">
-                            <PathIcon x:Name="PasswordEyeIcon"
-                                      Width="18" Height="18"
-                                      Foreground="#5A7D8E"
-                                      Data="M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z" />
-                        </Button>
-                    </Panel>
+                                Cursor="Hand" />
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Error Alert -->
+                <!-- Alert / Status Banner -->
                 <Border x:Name="LoginErrorBanner"
                         Background="#FDECEC"
                         BorderBrush="#F5C6CB"
@@ -170,32 +310,18 @@
                                TextAlignment="Center" />
                 </Border>
 
-                <!-- Actions -->
-                <StackPanel Spacing="8" Margin="0,4,0,0">
-                    <Button Classes="auth-primary"
-                            Content="Log In"
-                            Click="SubmitLogin_Click"
-                            KeyDown="Login_KeyDown"
-                            IsDefault="True"
-                            HorizontalAlignment="Stretch"
-                            Height="46"
-                            FontSize="16"
-                            FontWeight="Bold"
-                            HorizontalContentAlignment="Center"
-                            VerticalContentAlignment="Center"
-                            Cursor="Hand" />
-
-                    <Button Classes="auth-back"
-                            Content="← Back"
-                            Click="BackButton_Click"
-                            HorizontalAlignment="Stretch"
-                            Height="40"
-                            FontSize="14"
-                            FontWeight="SemiBold"
-                            HorizontalContentAlignment="Center"
-                            VerticalContentAlignment="Center"
-                            Cursor="Hand" />
-                </StackPanel>
+                <!-- Back Button -->
+                <Button Classes="auth-back"
+                        Content="← Back"
+                        Click="BackButton_Click"
+                        HorizontalAlignment="Stretch"
+                        Height="40"
+                        Margin="0,-8,0,0"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center"
+                        Cursor="Hand" />
 
             </StackPanel>
         </Border>

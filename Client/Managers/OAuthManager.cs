@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -108,16 +109,7 @@ public static class OAuthManager
 
     private static void OpenBrowser(string url)
     {
-        if (OperatingSystem.IsLinux())
-        {
-            var psi = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
-            psi.ArgumentList.Add(url);
-            Process.Start(psi);
-        }
-        else
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
     private static async Task SendBrowserResponseAsync(HttpListenerResponse response, bool success)

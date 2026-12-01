@@ -29,7 +29,23 @@ public partial class LoginView : UserControl
             window.Content = MainWindow.StartScreenContent;
         }
     }
+
+    private async void ConfirmResetPassword_Click(object? sender, RoutedEventArgs e)
+    {
+    }
     
+    private async void ToggleNewPassword_Click(object? sender, RoutedEventArgs e)
+    {
+    }
+    
+    private async void SendResetCode_Click(object? sender, RoutedEventArgs e)
+    {
+    }
+    
+    private async void ForgotPassword_Click(object? sender, RoutedEventArgs e)
+    {
+    }
+
     private void Login_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
