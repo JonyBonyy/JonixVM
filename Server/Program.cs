@@ -27,6 +27,8 @@ class Program
         CloudVmManager cloudVmManager = new CloudVmManager();
         await cloudVmManager.EnsureTableExistsAsync();
 
+        OAuthManager oauthManager = new OAuthManager();
+
         // 2. Start the TCP Listener on port 5000
         TcpListener listener = new TcpListener(IPAddress.Any, 5000);
         listener.Start();
@@ -130,6 +132,21 @@ class Program
                             Console.WriteLine($"Saved Cloud VMs for user '{username}': {saved}");
                         }
                     }
+                    // Opcode 5 = Build OAuth Authorize URL
+                    else if (commandType == 5)
+                    {
+                        string request = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
+                        var (ok, result) = oauthManager.BuildAuthUrl(request);
+                        await SendStatusStringAsync(stream, ok, result);
+                    }
+                    // Opcode 6 = Complete OAuth Login (Exchange Code)
+                    else if (commandType == 6)
+                    {
+                        string request = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
+                        var (ok, result) = await oauthManager.ExchangeCodeAsync(request);
+                        Console.WriteLine($"OAuth login result: {(ok ? $"Success ({result})" : $"Failed ({result})")}");
+                        await SendStatusStringAsync(stream, ok, result);
+                    }
                 }
             }
             catch (Exception ex)
@@ -141,5 +158,14 @@ class Program
                 client.Close();
             }
         }
+    }
+
+    private static async Task SendStatusStringAsync(NetworkStream stream, bool success, string text)
+    {
+        byte[] textBytes = Encoding.UTF8.GetBytes(text);
+        byte[] response = new byte[textBytes.Length + 1];
+        response[0] = success ? (byte)1 : (byte)0;
+        Array.Copy(textBytes, 0, response, 1, textBytes.Length);
+        await stream.WriteAsync(response, 0, response.Length);
     }
 }

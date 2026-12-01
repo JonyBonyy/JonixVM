@@ -200,6 +200,22 @@
                     </Button>
                 </Grid>
 
+                <!-- OAuth Status / Error Banner -->
+                <Border x:Name="OAuthStatusBanner"
+                        Background="#FDECEC"
+                        BorderBrush="#F5C6CB"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,8"
+                        IsVisible="False">
+                    <TextBlock x:Name="OAuthStatusText"
+                               Foreground="#C93B37"
+                               FontSize="12"
+                               FontWeight="Medium"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center" />
+                </Border>
+
                 <!-- Guest Mode -->
                 <Button Classes="main-guest"
                         Content="Continue without"
