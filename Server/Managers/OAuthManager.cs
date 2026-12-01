@@ -9,10 +9,10 @@ namespace Server.Managers;
 
 public class OAuthManager
 {
-    // the credentials for Google and GitHub:
+    // The credentials for Google and GitHub:
     private static readonly string GoogleClientId = Environment.GetEnvironmentVariable("JONIXVM_GOOGLE_ID") ?? "";
     private static readonly string GoogleClientSecret = Environment.GetEnvironmentVariable("JONIXVM_GOOGLE_SECRET") ?? "";
-    
+
     private static readonly string GitHubClientId = Environment.GetEnvironmentVariable("JONIXVM_GITHUB_ID") ?? "";
     private static readonly string GitHubClientSecret = Environment.GetEnvironmentVariable("JONIXVM_GITHUB_SECRET") ?? "";
 
@@ -32,7 +32,7 @@ public class OAuthManager
         {
             string id = GoogleClientId.Trim();
             if (string.IsNullOrEmpty(id) || id.StartsWith("YOUR_"))
-                return (false, "GoogleClientId is not set in Server/Managers/OAuthManager.cs");
+                return (false, "GoogleClientId is not set in environment variables.");
 
             string url =
                 $"https://accounts.google.com/o/oauth2/v2/auth" +
@@ -50,13 +50,13 @@ public class OAuthManager
         {
             string id = GitHubClientId.Trim();
             if (string.IsNullOrEmpty(id) || id.StartsWith("YOUR_"))
-                return (false, "GitHubClientId is not set in Server/Managers/OAuthManager.cs");
+                return (false, "GitHubClientId is not set in environment variables.");
 
             string url =
                 $"https://github.com/login/oauth/authorize" +
                 $"?client_id={Uri.EscapeDataString(id)}" +
                 $"&redirect_uri={Uri.EscapeDataString(redirectUri)}" +
-                $"&scope={Uri.EscapeDataString("read:user")}" +
+                $"&scope={Uri.EscapeDataString("read:user user:email")}" +
                 $"&state={Uri.EscapeDataString(state)}";
 
             return (true, url);
@@ -87,13 +87,13 @@ public class OAuthManager
             if (!userResult.Success || string.IsNullOrWhiteSpace(userResult.Result))
                 return (false, userResult.Result);
 
-            string username = userResult.Result.Replace(":", "_");
+            string email = userResult.Result.Trim().ToLowerInvariant().Replace(":", "_");
 
-            // Ensures the OAuth user exists in PostgreSQL (ignored if they already registered)
+            // Ensures the verified OAuth email exists in PostgreSQL (ignored if already registered)
             AccountManager accountManager = new AccountManager();
-            await accountManager.RegisterUserAsync(username, $"oauth_{Guid.NewGuid():N}");
+            await accountManager.RegisterUserAsync(email, $"oauth_{Guid.NewGuid():N}", skipEmailExistenceCheck: true);
 
-            return (true, username);
+            return (true, email);
         }
         catch (Exception ex)
         {
@@ -108,7 +108,7 @@ public class OAuthManager
         string secret = GoogleClientSecret.Trim();
 
         if (string.IsNullOrEmpty(secret) || secret.StartsWith("YOUR_"))
-            return (false, "GoogleClientSecret is not set in Server/Managers/OAuthManager.cs");
+            return (false, "GoogleClientSecret is not set in environment variables.");
 
         var tokenContent = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -141,12 +141,9 @@ public class OAuthManager
 
         using var userJson = JsonDocument.Parse(userBody);
         if (userJson.RootElement.TryGetProperty("email", out var emailProp) && !string.IsNullOrWhiteSpace(emailProp.GetString()))
-            return (true, emailProp.GetString()!);
+            return (true, emailProp.GetString()!.Trim().ToLowerInvariant());
 
-        if (userJson.RootElement.TryGetProperty("name", out var nameProp) && !string.IsNullOrWhiteSpace(nameProp.GetString()))
-            return (true, nameProp.GetString()!);
-
-        return (false, "Google account did not return an email or name.");
+        return (false, "Google account did not return an email address.");
     }
 
     private static async Task<(bool Success, string Result)> GetGitHubUserAsync(string code, string redirectUri)
@@ -155,7 +152,7 @@ public class OAuthManager
         string secret = GitHubClientSecret.Trim();
 
         if (string.IsNullOrEmpty(secret) || secret.StartsWith("YOUR_"))
-            return (false, "GitHubClientSecret is not set in Server/Managers/OAuthManager.cs");
+            return (false, "GitHubClientSecret is not set in environment variables.");
 
         using var tokenReq = new HttpRequestMessage(HttpMethod.Post, "https://github.com/login/oauth/access_token");
         tokenReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -182,19 +179,47 @@ public class OAuthManager
             return (false, "GitHub OAuth failed (check Client ID/Secret and Callback URL).");
         }
 
+        string accessToken = tokenProp.GetString()!;
+
+        // 1. Fetch primary email from GitHub's /user/emails endpoint
+        using var emailReq = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/user/emails");
+        emailReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        emailReq.Headers.UserAgent.ParseAdd("JonixVM");
+
+        var emailRes = await Http.SendAsync(emailReq);
+        if (emailRes.IsSuccessStatusCode)
+        {
+            using var emailsJson = JsonDocument.Parse(await emailRes.Content.ReadAsStringAsync());
+            string? fallbackEmail = null;
+
+            foreach (var item in emailsJson.RootElement.EnumerateArray())
+            {
+                string? addr = item.TryGetProperty("email", out var e) ? e.GetString() : null;
+                if (string.IsNullOrWhiteSpace(addr)) continue;
+
+                fallbackEmail ??= addr;
+                bool isPrimary = item.TryGetProperty("primary", out var p) && p.GetBoolean();
+                if (isPrimary)
+                    return (true, addr.Trim().ToLowerInvariant());
+            }
+
+            if (!string.IsNullOrWhiteSpace(fallbackEmail))
+                return (true, fallbackEmail.Trim().ToLowerInvariant());
+        }
+
+        // 2. Fallback to public profile email if /user/emails was restricted
         using var userReq = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/user");
-        userReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenProp.GetString());
+        userReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         userReq.Headers.UserAgent.ParseAdd("JonixVM");
 
         var userRes = await Http.SendAsync(userReq);
-        string userBody = await userRes.Content.ReadAsStringAsync();
-        if (!userRes.IsSuccessStatusCode)
-            return (false, "Failed to read GitHub profile.");
+        if (userRes.IsSuccessStatusCode)
+        {
+            using var userJson = JsonDocument.Parse(await userRes.Content.ReadAsStringAsync());
+            if (userJson.RootElement.TryGetProperty("email", out var emailProp) && !string.IsNullOrWhiteSpace(emailProp.GetString()))
+                return (true, emailProp.GetString()!.Trim().ToLowerInvariant());
+        }
 
-        using var userJson = JsonDocument.Parse(userBody);
-        if (userJson.RootElement.TryGetProperty("login", out var loginProp) && !string.IsNullOrWhiteSpace(loginProp.GetString()))
-            return (true, loginProp.GetString()!);
-
-        return (false, "GitHub did not return a username.");
+        return (false, "GitHub account did not return an email address.");
     }
 }

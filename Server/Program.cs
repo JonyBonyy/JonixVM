@@ -27,6 +27,7 @@ class Program
         CloudVmManager cloudVmManager = new CloudVmManager();
         await cloudVmManager.EnsureTableExistsAsync();
 
+        AccountManager accountManager = new AccountManager();
         OAuthManager oauthManager = new OAuthManager();
 
         // 2. Start the TCP Listener on port 5000
@@ -60,61 +61,56 @@ class Program
                     if (commandType == 1)
                     {
                         string credentials = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
-                        string[] parts = credentials.Split(':');
+                        string[] parts = credentials.Split(':', 2);
 
                         if (parts.Length == 2)
                         {
-                            string username = parts[0];
+                            string email = parts[0];
                             string password = parts[1];
 
-                            AccountManager accountManager = new AccountManager();
-                            bool isValid = await accountManager.LoginUserAsync(username, password);
+                            var (isValid, message) = await accountManager.LoginUserAsync(email, password);
+                            Console.WriteLine(isValid
+                                ? $"Login Success! User '{email}' is now connected."
+                                : $"Login Failed for '{email}': {message}");
 
-                            if (isValid)
-                            {
-                                Console.WriteLine($"Login Success! User '{username}' is now connected.");
-                                await stream.WriteAsync(new byte[] { 1 }, 0, 1);
-                            }
-                            else
-                            {
-                                Console.WriteLine($"Login Failed! Incorrect username or password for '{username}'.");
-                                await stream.WriteAsync(new byte[] { 0 }, 0, 1);
-                            }
+                            await SendStatusStringAsync(stream, isValid, message);
+                        }
+                        else
+                        {
+                            await SendStatusStringAsync(stream, false, "Invalid login payload.");
                         }
                     }
                     // Opcode 2 = Sign Up / Register
                     else if (commandType == 2)
                     {
                         string credentials = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
-                        string[] parts = credentials.Split(':');
+                        string[] parts = credentials.Split(':', 2);
 
                         if (parts.Length == 2)
                         {
-                            string username = parts[0];
+                            string email = parts[0];
                             string password = parts[1];
 
-                            AccountManager accountManager = new AccountManager();
-                            bool success = await accountManager.RegisterUserAsync(username, password);
+                            var (success, message) = await accountManager.RegisterUserAsync(email, password);
+                            Console.WriteLine(success
+                                ? $"Success! User '{email}' has been saved to the database."
+                                : $"Registration Failed for '{email}': {message}");
 
-                            if (success)
-                            {
-                                Console.WriteLine($"Success! User '{username}' has been saved to the database.");
-                                await stream.WriteAsync(new byte[] { 1 }, 0, 1);
-                            }
-                            else
-                            {
-                                await stream.WriteAsync(new byte[] { 0 }, 0, 1);
-                            }
+                            await SendStatusStringAsync(stream, success, message);
+                        }
+                        else
+                        {
+                            await SendStatusStringAsync(stream, false, "Invalid registration payload.");
                         }
                     }
                     // Opcode 3 = Load User's Cloud VMs
                     else if (commandType == 3)
                     {
-                        string username = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
-                        string json = await cloudVmManager.GetCloudVmsJsonAsync(username);
+                        string email = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
+                        string json = await cloudVmManager.GetCloudVmsJsonAsync(email);
                         byte[] responseBytes = Encoding.UTF8.GetBytes(json);
                         await stream.WriteAsync(responseBytes, 0, responseBytes.Length);
-                        Console.WriteLine($"Sent Cloud VMs for user '{username}'.");
+                        Console.WriteLine($"Sent Cloud VMs for user '{email}'.");
                     }
                     // Opcode 4 = Save User's Cloud VMs
                     else if (commandType == 4)
@@ -124,12 +120,12 @@ class Program
 
                         if (splitIndex > 0)
                         {
-                            string username = data.Substring(0, splitIndex);
+                            string email = data.Substring(0, splitIndex);
                             string json = data.Substring(splitIndex + 1);
 
-                            bool saved = await cloudVmManager.SaveCloudVmsJsonAsync(username, json);
+                            bool saved = await cloudVmManager.SaveCloudVmsJsonAsync(email, json);
                             await stream.WriteAsync(new byte[] { saved ? (byte)1 : (byte)0 }, 0, 1);
-                            Console.WriteLine($"Saved Cloud VMs for user '{username}': {saved}");
+                            Console.WriteLine($"Saved Cloud VMs for user '{email}': {saved}");
                         }
                     }
                     // Opcode 5 = Build OAuth Authorize URL
@@ -146,6 +142,20 @@ class Program
                         var (ok, result) = await oauthManager.ExchangeCodeAsync(request);
                         Console.WriteLine($"OAuth login result: {(ok ? $"Success ({result})" : $"Failed ({result})")}");
                         await SendStatusStringAsync(stream, ok, result);
+                    }
+                    // Opcode 7 = Send Password Reset Code
+                    else if (commandType == 7)
+                    {
+                        string email = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
+                        var (ok, message) = await accountManager.SendPasswordResetCodeAsync(email);
+                        await SendStatusStringAsync(stream, ok, message);
+                    }
+                    // Opcode 8 = Confirm Reset Code & Set New Password
+                    else if (commandType == 8)
+                    {
+                        string request = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
+                        var (ok, message) = await accountManager.ResetPasswordAsync(request);
+                        await SendStatusStringAsync(stream, ok, message);
                     }
                 }
             }

@@ -1,11 +1,11 @@
 using Avalonia.Controls;
-using Avalonia.Interactivity;
-using System;
-using System.Text;
-using System.Net.Sockets;
-using System.Threading.Tasks;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using System;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace Client.Views;
 
@@ -21,7 +21,7 @@ public partial class CreateAccountView : UserControl
     {
         InitializeComponent();
     }
-    
+
     private void BackButton_Click(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;
@@ -30,7 +30,7 @@ public partial class CreateAccountView : UserControl
             window.Content = MainWindow.StartScreenContent;
         }
     }
-    
+
     private void Signup_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
@@ -69,19 +69,19 @@ public partial class CreateAccountView : UserControl
     {
         SignupErrorBanner.IsVisible = false;
 
-        string username = Username.Text?.Trim() ?? "";
+        string email = (Username.Text?.Trim() ?? "").ToLowerInvariant();
         string password = Password.Text ?? "";
         string confirm = ConfirmPassword.Text ?? "";
 
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
         {
-            ShowError("Please enter a username and password.");
+            ShowError("Please enter an email and password.");
             return;
         }
 
-        if (username.Contains(':'))
+        if (!email.Contains('@') || !email.Contains('.') || email.Contains(':'))
         {
-            ShowError("Username cannot contain ':'.");
+            ShowError("Email doesn't exist.");
             return;
         }
 
@@ -94,31 +94,31 @@ public partial class CreateAccountView : UserControl
         if (password != confirm)
         {
             ShowError("Passwords do not match.");
-            return; 
+            return;
         }
 
-        await SendRegisterRequestAsync(username, password);
+        await SendRegisterRequestAsync(email, password);
     }
 
-    private async Task SendRegisterRequestAsync(string username, string password)
+    private async Task SendRegisterRequestAsync(string email, string password)
     {
         try
         {
             using TcpClient client = new TcpClient();
             await client.ConnectAsync("127.0.0.1", 5000);
-            
-            string credentials = $"{username}:{password}";
+
+            string credentials = $"{email}:{password}";
             byte[] credentialsBytes = Encoding.UTF8.GetBytes(credentials);
             byte[] payload = new byte[credentialsBytes.Length + 1];
-            
+
             payload[0] = 2;
             Array.Copy(credentialsBytes, 0, payload, 1, credentialsBytes.Length);
-            
+
             NetworkStream stream = client.GetStream();
             await stream.WriteAsync(payload, 0, payload.Length);
             Console.WriteLine("Binary request sent to server! Waiting for response...");
 
-            byte[] responseBuffer = new byte[1];
+            byte[] responseBuffer = new byte[4096];
             int bytesRead = await stream.ReadAsync(responseBuffer, 0, responseBuffer.Length);
 
             if (bytesRead > 0 && responseBuffer[0] == 1) // 1 means Success
@@ -127,7 +127,7 @@ public partial class CreateAccountView : UserControl
 
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
-                    MainWindow.CurrentUser = username;
+                    MainWindow.CurrentUser = email;
 
                     var window = TopLevel.GetTopLevel(this) as Window;
                     if (window != null)
@@ -144,8 +144,12 @@ public partial class CreateAccountView : UserControl
             }
             else // 0 means Fail
             {
-                Console.WriteLine("Server rejected the request. Invalid credentials or username taken.");
-                ShowError("This username is already taken.");
+                string errorMessage = bytesRead > 1
+                    ? Encoding.UTF8.GetString(responseBuffer, 1, bytesRead - 1)
+                    : "An account with this email already exists.";
+
+                Console.WriteLine($"Server rejected registration: {errorMessage}");
+                ShowError(errorMessage);
             }
         }
         catch (Exception ex)
