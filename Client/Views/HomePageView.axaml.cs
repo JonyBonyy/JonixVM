@@ -639,6 +639,18 @@ public partial class HomePageView : UserControl
         }
     }
     
+    private void JonixVmTitle_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        _editingVm = null;
+
+        VmGridView.IsVisible = false;
+        CreateVmForm.IsVisible = false;
+        CreateCloudVmForm.IsVisible = false;
+        DeleteConfirmOverlay.IsVisible = false;
+        LoginRequiredOverlay.IsVisible = false;
+        WelcomeText.IsVisible = true;
+    }
+    
     private void CloudForm_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && CreateCloudVmButton.IsEnabled)

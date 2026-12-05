@@ -72,6 +72,8 @@
                                    FontSize="22"
                                    FontWeight="Heavy"
                                    Foreground="White"
+                                   Background="Transparent"
+                                   PointerPressed="JonixVmTitle_Pressed"
                                    Margin="56,6,0,24" />
 
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
