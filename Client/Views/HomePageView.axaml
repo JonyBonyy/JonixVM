@@ -7,7 +7,7 @@
 
     <UserControl.Styles>
         <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#5A7D8E" />
+            <Setter Property="Background" Value="#53717f" />
             <Setter Property="Foreground" Value="White" />
         </Style>
         <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -23,7 +23,7 @@
         </Style>
         <Style Selector="Button.vm-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#F4FAFB" />
-            <Setter Property="BorderBrush" Value="#5A7D8E" />
+            <Setter Property="BorderBrush" Value="#4B6B7A" />
         </Style>
         <Style Selector="Button.vm-card:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#E3F1F4" />
@@ -35,7 +35,7 @@
             <Setter Property="CornerRadius" Value="8" />
         </Style>
         <Style Selector="Button.card-gear:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#5A7D8E" />
+            <Setter Property="Background" Value="#4B6B7A" />
             <Setter Property="Foreground" Value="White" />
         </Style>
 
@@ -59,7 +59,7 @@
                 <Border x:Name="SidebarBorder" Padding="20,24,20,20">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                            <GradientStop Offset="0" Color="#5A7D8E" />
+                            <GradientStop Offset="0" Color="#4B6B7A" />
                             <GradientStop Offset="1" Color="#2A4552" />
                         </LinearGradientBrush>
                     </Border.Background>
@@ -109,7 +109,7 @@
                         </ScrollViewer>
 
                         <StackPanel Grid.Row="2" Spacing="12">
-                            <Button x:Name="ThemeButton"
+                            <Button Content="🎨 Theme"
                                     FontSize="16"
                                     FontWeight="SemiBold"
                                     HorizontalAlignment="Stretch"
@@ -119,15 +119,7 @@
                                     CornerRadius="10"
                                     Foreground="White"
                                     Background="#10FFFFFF"
-                                    Padding="15,0,0,0"
-                                    Cursor="Hand">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <PathIcon Width="18" Height="18"
-                                              Foreground="{Binding #ThemeButton.Foreground}"
-                                              Data="M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z" />
-                                    <TextBlock Text="Theme" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                                    Padding="15,0,0,0" />
 
                             <Button x:Name="UsersNavButton"
                                     Content="👤 Users"
