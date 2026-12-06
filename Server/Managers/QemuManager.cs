@@ -64,6 +64,123 @@ public class QemuManager
         return Path.Combine(_instancesDir, $"{safeEmail}__{safeVm}.qcow2");
     }
     
+    public async Task<(bool Success, string Message)> StartCloudVmAsync(string email, VmConfig vm)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(vm.Name))
+            return (false, "Missing user email or VM name.");
+
+        if (!IsKvmAvailable())
+            return (false, "KVM is not available (/dev/kvm was not found on the server).");
+
+        string key = BuildVmKey(email, vm.Name);
+        if (IsVmRunning(email, vm.Name))
+            return (true, $"\"{vm.Name}\" is already running.");
+
+        if (!TryAllocateResources(out int allocatedRamMb, out int allocatedCores, out string capacityError))
+            return (false, capacityError);
+
+        var (diskOk, diskOrError) = await EnsureInstanceDiskAsync(email, vm);
+        if (!diskOk)
+            return (false, diskOrError);
+
+        string safeTitle = vm.Name.Replace("\"", "'");
+        string args = $"-enable-kvm -cpu host -m {allocatedRamMb} -smp {allocatedCores} " +
+                      $"-drive file=\"{diskOrError}\",format=qcow2 " +
+                      $"-vga virtio -display gtk -nic user,model=virtio-net-pci " +
+                      $"-name \"JonixVM - {safeTitle}\"";
+
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "qemu-system-x86_64",
+                Arguments = args,
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = false
+            };
+
+            var process = new Process
+            {
+                StartInfo = startInfo,
+                EnableRaisingEvents = true
+            };
+
+            process.Exited += (_, _) =>
+            {
+                if (RunningVms.TryRemove(key, out var exitedInfo))
+                    exitedInfo.Process.Dispose();
+
+                Console.WriteLine($"[QemuManager] VM stopped: {key}");
+            };
+
+            if (!process.Start())
+                return (false, "Failed to start qemu-system-x86_64 process.");
+
+            // Wait briefly to catch immediate launch errors (missing binary, bad arguments, permissions)
+            await Task.Delay(350);
+            if (process.HasExited)
+            {
+                string stderr = await process.StandardError.ReadToEndAsync();
+                process.Dispose();
+                return (false, string.IsNullOrWhiteSpace(stderr)
+                    ? "QEMU exited immediately after launch."
+                    : $"QEMU error: {stderr.Trim()}");
+            }
+
+            RunningVms[key] = new RunningVmInfo(process, allocatedRamMb, allocatedCores, diskOrError);
+            Console.WriteLine($"[QemuManager] Started {key} (PID {process.Id}, {allocatedRamMb} MB RAM, {allocatedCores} cores)");
+            return (true, $"Started \"{vm.Name}\" ({allocatedRamMb / 1024} GB RAM, {allocatedCores} cores).");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Could not launch QEMU: {ex.Message}");
+        }
+    }
+
+    public (bool Success, string Message) StopCloudVm(string email, string vmName)
+    {
+        string key = BuildVmKey(email, vmName);
+
+        if (!RunningVms.TryRemove(key, out var info))
+            return (true, $"\"{vmName}\" is already stopped.");
+
+        try
+        {
+            if (!info.Process.HasExited)
+                info.Process.Kill(entireProcessTree: true);
+
+            info.Process.Dispose();
+            Console.WriteLine($"[QemuManager] Stopped {key}");
+            return (true, $"Stopped \"{vmName}\".");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Failed to stop \"{vmName}\": {ex.Message}");
+        }
+    }
+
+    public void StopAllVms()
+    {
+        foreach (var key in RunningVms.Keys.ToList())
+        {
+            if (RunningVms.TryRemove(key, out var info))
+            {
+                try
+                {
+                    if (!info.Process.HasExited)
+                        info.Process.Kill(entireProcessTree: true);
+
+                    info.Process.Dispose();
+                }
+                catch
+                {
+                    // Best-effort cleanup on shutdown
+                }
+            }
+        }
+    }
+    
     public async Task<(bool Success, string PathOrError)> EnsureInstanceDiskAsync(string email, VmConfig vm)
     {
         string instancePath = GetInstanceDiskPath(email, vm.Name);
@@ -123,10 +240,11 @@ public class QemuManager
 
     public void DeleteInstanceDisk(string email, string vmName)
     {
+        StopCloudVm(email, vmName);
+
         string instancePath = GetInstanceDiskPath(email, vmName);
         if (!File.Exists(instancePath))
             return;
-
         try
         {
             File.Delete(instancePath);
@@ -143,9 +261,11 @@ public class QemuManager
         if (string.Equals(oldVmName, newVmName, StringComparison.Ordinal))
             return;
 
+        StopCloudVm(email, oldVmName);
+
         string oldPath = GetInstanceDiskPath(email, oldVmName);
         string newPath = GetInstanceDiskPath(email, newVmName);
-
+        
         if (!File.Exists(oldPath) || File.Exists(newPath))
             return;
 
