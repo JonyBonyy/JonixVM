@@ -14,4 +14,7 @@ public class VmConfig
     public bool EnableHardwareAccel { get; set; } = true;
     public bool IsCloud { get; set; } = true;
     public string? LocalDiskPath { get; set; }
+    
+    public bool IsRunning { get; set; }
+    public string DiskPath { get; set; } = string.Empty;
 }
