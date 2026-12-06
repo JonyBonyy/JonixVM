@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Server.Models;
+using System.Linq;
 
 namespace Server.Managers;
 
@@ -14,6 +15,10 @@ public class QemuManager
 
     private static readonly ConcurrentDictionary<string, RunningVmInfo> RunningVms = new();
 
+    private const int HostReservedRamMb = 4096;
+    private const int HostReservedCores = 2;
+    private const int MinVmRamMb = 2048;
+    private const int MaxVmRamMb = 4096;
     private const long MinFreeHostDiskBytes = 5L * 1024 * 1024 * 1024; // 5 GB
     
     private readonly string _baseImagesDir;
@@ -165,6 +170,66 @@ public class QemuManager
             "windows 11" or "windows11" => "windows11.qcow2",
             _ => $"{SanitizeFileName(osName.ToLowerInvariant())}.qcow2"
         };
+    }
+    
+    private bool TryAllocateResources(out int allocatedRamMb, out int allocatedCores, out string errorMessage)
+    {
+        allocatedRamMb = 0;
+        allocatedCores = 0;
+        errorMessage = string.Empty;
+
+        // Clean up any stale entries that exited unexpectedly before calculating free capacity
+        foreach (var kvp in RunningVms)
+        {
+            if (kvp.Value.Process.HasExited && RunningVms.TryRemove(kvp.Key, out var dead))
+                dead.Process.Dispose();
+        }
+
+        int totalHostRamMb = GetTotalHostRamMb();
+        int usableRamPoolMb = Math.Max(0, totalHostRamMb - HostReservedRamMb);
+        int usedRamMb = RunningVms.Values.Sum(v => v.RamMb);
+        int freeRamMb = usableRamPoolMb - usedRamMb;
+
+        if (freeRamMb < MinVmRamMb)
+        {
+            errorMessage = "Not enough free server RAM to start another VM (minimum 2 GB required while keeping 4 GB reserved for the host).";
+            return false;
+        }
+
+        // Give 4 GB when at least 8 GB remains in the pool, otherwise scale down to 2 GB
+        allocatedRamMb = freeRamMb >= 8192 ? MaxVmRamMb : MinVmRamMb;
+
+        int usableCoresPool = Math.Max(2, Environment.ProcessorCount - HostReservedCores);
+        int usedCores = RunningVms.Values.Sum(v => v.Cores);
+        int freeCores = Math.Max(2, usableCoresPool - usedCores);
+
+        allocatedCores = freeCores >= 6 ? 4 : 2;
+        return true;
+    }
+
+    private static int GetTotalHostRamMb()
+    {
+        try
+        {
+            if (File.Exists("/proc/meminfo"))
+            {
+                foreach (string line in File.ReadLines("/proc/meminfo"))
+                {
+                    if (line.StartsWith("MemTotal:", StringComparison.Ordinal))
+                    {
+                        string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length >= 2 && long.TryParse(parts[1], out long kb))
+                            return (int)(kb / 1024);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to default
+        }
+
+        return 16384; // 16 GB fallback
     }
 
     private static string BuildVmKey(string email, string vmName)
