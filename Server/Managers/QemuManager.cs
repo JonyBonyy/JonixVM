@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
+using Server.Models;
 
 namespace Server.Managers;
 
@@ -12,6 +14,8 @@ public class QemuManager
 
     private static readonly ConcurrentDictionary<string, RunningVmInfo> RunningVms = new();
 
+    private const long MinFreeHostDiskBytes = 5L * 1024 * 1024 * 1024; // 5 GB
+    
     private readonly string _baseImagesDir;
     private readonly string _instancesDir;
 
@@ -53,6 +57,114 @@ public class QemuManager
         string safeEmail = SanitizeFileName(email.ToLowerInvariant());
         string safeVm = SanitizeFileName(vmName);
         return Path.Combine(_instancesDir, $"{safeEmail}__{safeVm}.qcow2");
+    }
+    
+    public async Task<(bool Success, string PathOrError)> EnsureInstanceDiskAsync(string email, VmConfig vm)
+    {
+        string instancePath = GetInstanceDiskPath(email, vm.Name);
+        if (File.Exists(instancePath))
+            return (true, instancePath);
+
+        try
+        {
+            var drive = new DriveInfo(_instancesDir);
+            if (drive.AvailableFreeSpace < MinFreeHostDiskBytes) 
+                return (false, "Server storage is low (less than 5 GB free). Free up disk space before creating a new VM.");
+        }
+        catch
+        { 
+            // Ignore drive check failure on virtual filesystems
+        }
+
+        string baseImageFile = ResolveBaseImageFilename(vm.IsoOrImage);
+        string baseImagePath = Path.Combine(_baseImagesDir, baseImageFile);
+
+        if (!File.Exists(baseImagePath))
+        {
+            return (false, 
+                $"Base image \"{baseImageFile}\" not found. Place a bootable .qcow2 image at: {baseImagePath}");
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "qemu-img",
+                Arguments = $"create -f qcow2 -b \"{baseImagePath}\" -F qcow2 \"{instancePath}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+                return (false, "Failed to start qemu-img.");
+
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode != 0)
+            {
+                string err = await proc.StandardError.ReadToEndAsync();
+                return (false, $"qemu-img failed: {err.Trim()}");
+            }
+
+            return (true, instancePath);
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Error creating overlay disk: {ex.Message}");
+        }
+    }
+
+    public void DeleteInstanceDisk(string email, string vmName)
+    {
+        string instancePath = GetInstanceDiskPath(email, vmName);
+        if (!File.Exists(instancePath))
+            return;
+
+        try
+        {
+            File.Delete(instancePath);
+            Console.WriteLine($"[QemuManager] Deleted disk: {instancePath}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[QemuManager] Failed to delete disk {instancePath}: {ex.Message}");
+        }
+    }
+
+    public void RenameInstanceDisk(string email, string oldVmName, string newVmName)
+    {
+        if (string.Equals(oldVmName, newVmName, StringComparison.Ordinal))
+            return;
+
+        string oldPath = GetInstanceDiskPath(email, oldVmName);
+        string newPath = GetInstanceDiskPath(email, newVmName);
+
+        if (!File.Exists(oldPath) || File.Exists(newPath))
+            return;
+
+        try
+        {
+            File.Move(oldPath, newPath);
+            Console.WriteLine($"[QemuManager] Renamed disk: {oldPath} -> {newPath}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[QemuManager] Failed to rename disk {oldPath}: {ex.Message}");
+        }
+    }
+
+    private static string ResolveBaseImageFilename(string osName)
+    {
+        return osName.Trim().ToLowerInvariant() switch
+        {
+            "ubuntu" => "ubuntu.qcow2",
+            "arch linux" or "arch" => "arch.qcow2",
+            "fedora" => "fedora.qcow2",
+            "windows 11" or "windows11" => "windows11.qcow2",
+            _ => $"{SanitizeFileName(osName.ToLowerInvariant())}.qcow2"
+        };
     }
 
     private static string BuildVmKey(string email, string vmName)
