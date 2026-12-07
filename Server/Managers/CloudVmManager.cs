@@ -11,6 +11,7 @@ public class CloudVmManager
 {
     private const string ConnString = "Host=localhost;Port=5432;Username=postgres;Password=1Jonix2VM3;Database=jonixvm";
     private readonly QemuManager _qemuManager = new();
+
     public async Task EnsureTableExistsAsync()
     {
         try
@@ -115,6 +116,17 @@ public class CloudVmManager
             await conn.OpenAsync();
             await using var tx = await conn.BeginTransactionAsync();
 
+            var existingVms = new List<(string Id, string Name, string Os)>();
+            await using (var selectCmd = new NpgsqlCommand("SELECT vm_id, name, os FROM cloud_vms WHERE username = @username;", conn, tx))
+            {
+                selectCmd.Parameters.AddWithValue("username", username);
+                await using var reader = await selectCmd.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                {
+                    existingVms.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+                }
+            }
+
             await using (var deleteCmd = new NpgsqlCommand("DELETE FROM cloud_vms WHERE username = @username;", conn, tx))
             {
                 deleteCmd.Parameters.AddWithValue("username", username);
@@ -134,6 +146,22 @@ public class CloudVmManager
             }
 
             await tx.CommitAsync();
+
+            foreach (var oldVm in existingVms)
+            {
+                var match = vms.Find(v => !string.IsNullOrWhiteSpace(v.Id) && v.Id == oldVm.Id)
+                            ?? vms.Find(v => string.Equals(v.Name, oldVm.Name, StringComparison.Ordinal));
+
+                if (match == null || !string.Equals(oldVm.Os, match.IsoOrImage, StringComparison.OrdinalIgnoreCase))
+                {
+                    _qemuManager.DeleteInstanceDisk(username, oldVm.Name);
+                }
+                else if (!string.Equals(oldVm.Name, match.Name, StringComparison.Ordinal))
+                {
+                    _qemuManager.RenameInstanceDisk(username, oldVm.Name, match.Name);
+                }
+            }
+
             return true;
         }
         catch (Exception ex)
