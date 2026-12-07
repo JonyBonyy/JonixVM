@@ -10,7 +10,7 @@ namespace Server.Managers;
 public class CloudVmManager
 {
     private const string ConnString = "Host=localhost;Port=5432;Username=postgres;Password=1Jonix2VM3;Database=jonixvm";
-
+    private readonly QemuManager _qemuManager = new();
     public async Task EnsureTableExistsAsync()
     {
         try
@@ -52,12 +52,15 @@ public class CloudVmManager
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
+                string name = reader.GetString(1);
                 vms.Add(new VmConfig
                 {
                     Id = reader.GetString(0),
-                    Name = reader.GetString(1),
+                    Name = name,
                     IsoOrImage = reader.GetString(2),
-                    IsCloud = true
+                    IsCloud = true,
+                    IsRunning = _qemuManager.IsVmRunning(username, name),
+                    DiskPath = _qemuManager.GetInstanceDiskPath(username, name)
                 });
             }
         }
