@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -107,26 +108,22 @@ class Program
                     else if (commandType == 3)
                     {
                         string email = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
-                        string json = await cloudVmManager.GetCloudVmsJsonAsync(email);
-                        byte[] responseBytes = Encoding.UTF8.GetBytes(json);
+                        byte[] responseBytes = await cloudVmManager.GetCloudVmsBytesAsync(email);
                         await stream.WriteAsync(responseBytes, 0, responseBytes.Length);
                         Console.WriteLine($"Sent Cloud VMs for user '{email}'.");
                     }
                     // Opcode 4 = Save User's Cloud VMs
                     else if (commandType == 4)
                     {
-                        string data = Encoding.UTF8.GetString(buffer, 1, bytesRead - 1);
-                        int splitIndex = data.IndexOf('\n');
+                        using var ms = new MemoryStream(buffer, 1, bytesRead - 1);
+                        using var reader = new BinaryReader(ms);
 
-                        if (splitIndex > 0)
-                        {
-                            string email = data.Substring(0, splitIndex);
-                            string json = data.Substring(splitIndex + 1);
+                        string email = reader.ReadString();
+                        byte[] vmBytes = reader.ReadBytes((int)(ms.Length - ms.Position));
 
-                            bool saved = await cloudVmManager.SaveCloudVmsJsonAsync(email, json);
-                            await stream.WriteAsync(new byte[] { saved ? (byte)1 : (byte)0 }, 0, 1);
-                            Console.WriteLine($"Saved Cloud VMs for user '{email}': {saved}");
-                        }
+                        bool saved = await cloudVmManager.SaveCloudVmsBytesAsync(email, vmBytes);
+                        await stream.WriteAsync(new byte[] { saved ? (byte)1 : (byte)0 }, 0, 1);
+                        Console.WriteLine($"Saved Cloud VMs for user '{email}': {saved}");
                     }
                     // Opcode 5 = Build OAuth Authorize URL
                     else if (commandType == 5)

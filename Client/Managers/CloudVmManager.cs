@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Client.Models;
 
@@ -16,6 +15,8 @@ public class CloudVmClient : IVmManager
 
     public async Task<List<VmConfig>> LoadCloudVmsAsync(string username)
     {
+        var vms = new List<VmConfig>();
+
         try
         {
             using var client = new TcpClient();
@@ -39,8 +40,22 @@ public class CloudVmClient : IVmManager
 
             if (ms.Length > 0)
             {
-                string json = Encoding.UTF8.GetString(ms.ToArray());
-                return JsonSerializer.Deserialize<List<VmConfig>>(json) ?? new List<VmConfig>();
+                ms.Position = 0;
+                using var reader = new BinaryReader(ms);
+
+                int count = reader.ReadInt32();
+                for (int i = 0; i < count; i++)
+                {
+                    vms.Add(new VmConfig
+                    {
+                        Id = reader.ReadString(),
+                        Name = reader.ReadString(),
+                        IsoOrImage = reader.ReadString(),
+                        IsCloud = reader.ReadBoolean(),
+                        IsRunning = reader.ReadBoolean(),
+                        DiskPath = reader.ReadString()
+                    });
+                }
             }
         }
         catch (Exception ex)
@@ -48,18 +63,32 @@ public class CloudVmClient : IVmManager
             Console.WriteLine($"Error loading Cloud VMs: {ex.Message}");
         }
 
-        return new List<VmConfig>();
+        return vms;
     }
 
     public async Task<bool> SaveCloudVmsAsync(string username, List<VmConfig> cloudVms)
     {
         try
         {
-            string data = $"{username}\n{JsonSerializer.Serialize(cloudVms)}";
-            byte[] dataBytes = Encoding.UTF8.GetBytes(data);
-            byte[] payload = new byte[dataBytes.Length + 1];
-            payload[0] = 4; // Opcode 4 = Save Cloud VMs
-            Array.Copy(dataBytes, 0, payload, 1, dataBytes.Length);
+            using var ms = new MemoryStream();
+            using (var writer = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write((byte)4); // Opcode 4 = Save Cloud VMs
+                writer.Write(username);
+                writer.Write(cloudVms.Count);
+
+                foreach (var vm in cloudVms)
+                {
+                    writer.Write(vm.Id ?? string.Empty);
+                    writer.Write(vm.Name ?? string.Empty);
+                    writer.Write(vm.IsoOrImage ?? string.Empty);
+                    writer.Write(vm.IsCloud);
+                    writer.Write(vm.IsRunning);
+                    writer.Write(vm.DiskPath ?? string.Empty);
+                }
+            }
+
+            byte[] payload = ms.ToArray();
 
             using var client = new TcpClient();
             await client.ConnectAsync(ServerHost, ServerPort);

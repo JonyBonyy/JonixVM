@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
+using System.IO;
 using System.Threading.Tasks;
 using Npgsql;
 using Server.Models;
@@ -36,7 +36,7 @@ public class CloudVmManager
         }
     }
 
-    public async Task<string> GetCloudVmsJsonAsync(string username)
+    public async Task<byte[]> GetCloudVmsBytesAsync(string username)
     {
         var vms = new List<VmConfig>();
 
@@ -66,14 +66,47 @@ public class CloudVmManager
             Console.WriteLine($"Database Error (Get Cloud VMs): {ex.Message}");
         }
 
-        return JsonSerializer.Serialize(vms);
+        using var ms = new MemoryStream();
+        using var writer = new BinaryWriter(ms);
+
+        writer.Write(vms.Count);
+        foreach (var vm in vms)
+        {
+            writer.Write(vm.Id ?? string.Empty);
+            writer.Write(vm.Name ?? string.Empty);
+            writer.Write(vm.IsoOrImage ?? string.Empty);
+            writer.Write(vm.IsCloud);
+            writer.Write(vm.IsRunning);
+            writer.Write(vm.DiskPath ?? string.Empty);
+        }
+
+        return ms.ToArray();
     }
 
-    public async Task<bool> SaveCloudVmsJsonAsync(string username, string json)
+    public async Task<bool> SaveCloudVmsBytesAsync(string username, byte[] data)
     {
         try
         {
-            var vms = JsonSerializer.Deserialize<List<VmConfig>>(json) ?? new List<VmConfig>();
+            var vms = new List<VmConfig>();
+            if (data.Length > 0)
+            {
+                using var ms = new MemoryStream(data);
+                using var reader = new BinaryReader(ms);
+
+                int count = reader.ReadInt32();
+                for (int i = 0; i < count; i++)
+                {
+                    vms.Add(new VmConfig
+                    {
+                        Id = reader.ReadString(),
+                        Name = reader.ReadString(),
+                        IsoOrImage = reader.ReadString(),
+                        IsCloud = reader.ReadBoolean(),
+                        IsRunning = reader.ReadBoolean(),
+                        DiskPath = reader.ReadString()
+                    });
+                }
+            }
 
             await using var conn = new NpgsqlConnection(ConnString);
             await conn.OpenAsync();
