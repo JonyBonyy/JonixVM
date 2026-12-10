@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Client.Managers;
 using Client.Models;
 
@@ -29,11 +31,20 @@ public partial class HomePageView : UserControl
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
 
+    private readonly DispatcherTimer _cloudStatusTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(2)
+    };
+    private bool _isPollingCloudVms;
+
     public HomePageView()
     {
         InitializeComponent();
         InitializeHardwareLimits();
         UpdateAuthButton();
+
+        _cloudStatusTimer.Tick += async (_, _) => await PollRunningCloudVmsAsync();
+        _cloudStatusTimer.Start();
     }
 
     public void UpdateAuthButton()
@@ -62,6 +73,48 @@ public partial class HomePageView : UserControl
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
 
         await _cloudVmManager.SaveCloudVmsAsync(MainWindow.CurrentUser, _cloudVms);
+    }
+
+    private async Task PollRunningCloudVmsAsync()
+    {
+        if (_isPollingCloudVms) return;
+        if (TopLevel.GetTopLevel(this) == null) return;
+        if (!VmGridView.IsVisible || !_showingCloud) return;
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
+        if (!_cloudVms.Any(v => v.IsRunning)) return;
+
+        _isPollingCloudVms = true;
+        try
+        {
+            var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
+
+            bool changed = loaded.Count != _cloudVms.Count ||
+                           loaded.Where((vm, i) =>
+                               vm.Id != _cloudVms[i].Id ||
+                               vm.Name != _cloudVms[i].Name ||
+                               vm.IsoOrImage != _cloudVms[i].IsoOrImage ||
+                               vm.IsRunning != _cloudVms[i].IsRunning).Any();
+
+            if (changed)
+            {
+                bool anyStopped = _cloudVms.Any(oldVm =>
+                    oldVm.IsRunning &&
+                    loaded.Any(newVm => newVm.Name == oldVm.Name && !newVm.IsRunning));
+
+                _cloudVms.Clear();
+                _cloudVms.AddRange(loaded);
+
+                if (anyStopped)
+                    VmStatusText.IsVisible = false;
+
+                if (VmGridView.IsVisible && _showingCloud)
+                    RenderVmCards();
+            }
+        }
+        finally
+        {
+            _isPollingCloudVms = false;
+        }
     }
 
     private void InitializeHardwareLimits()
