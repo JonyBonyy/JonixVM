@@ -113,9 +113,10 @@ public partial class HomePageView : UserControl
 
     // --- Sidebar Navigation & VM Grid ---
 
-    private void CloudVmsButton_Click(object? sender, RoutedEventArgs e)
+    private async void CloudVmsButton_Click(object? sender, RoutedEventArgs e)
     {
         ShowVmGrid(isCloud: true);
+        await LoadCloudVmsAsync();
     }
 
     private void LocalVmsButton_Click(object? sender, RoutedEventArgs e)
@@ -172,6 +173,7 @@ public partial class HomePageView : UserControl
         CreateCloudVmForm.IsVisible = false;
         DeleteConfirmOverlay.IsVisible = false;
         LoginRequiredOverlay.IsVisible = false;
+        VmStatusText.IsVisible = false;
         VmGridView.IsVisible = true;
 
         VmGridTitle.Text = isCloud ? "Cloud VMs" : "Local VMs";
@@ -199,8 +201,10 @@ public partial class HomePageView : UserControl
             ? vm.IsoOrImage
             : Path.GetFileName(vm.IsoOrImage);
 
+        bool isCloudRunning = vm.IsCloud && vm.IsRunning;
+
         string details = vm.IsCloud
-            ? $"OS: {osDisplay}\nCloud Hosted"
+            ? $"OS: {osDisplay}\n{(isCloudRunning ? "● Running" : "Cloud Hosted")}"
             : $"OS: {(string.IsNullOrWhiteSpace(osDisplay) ? "No ISO" : osDisplay)}\n{vm.Cores} Cores • {vm.RamMb} MB\n{vm.DiskGb} GB Disk";
 
         var cardContent = new Grid
@@ -223,17 +227,17 @@ public partial class HomePageView : UserControl
         {
             Text = details,
             FontSize = 13,
-            Foreground = SolidColorBrush.Parse("#5A7D8E"),
+            Foreground = SolidColorBrush.Parse(isCloudRunning ? "#2E7D32" : "#5A7D8E"),
             TextWrapping = TextWrapping.Wrap
         };
         Grid.SetRow(detailsText, 1);
 
         var launchHint = new TextBlock
         {
-            Text = "▶ Start VM",
+            Text = isCloudRunning ? "■ Stop VM" : "▶ Start VM",
             FontSize = 13,
             FontWeight = FontWeight.SemiBold,
-            Foreground = SolidColorBrush.Parse("#5A7D8E"),
+            Foreground = SolidColorBrush.Parse(isCloudRunning ? "#D9534F" : "#5A7D8E"),
             HorizontalAlignment = HorizontalAlignment.Left
         };
         Grid.SetRow(launchHint, 2);
@@ -254,9 +258,12 @@ public partial class HomePageView : UserControl
             Content = cardContent
         };
         mainButton.Classes.Add("vm-card");
-        mainButton.Click += (_, _) =>
+        mainButton.Click += async (_, _) =>
         {
-            // Launch or open VM console here
+            if (vm.IsCloud)
+            {
+                await ToggleCloudVmAsync(vm, mainButton, launchHint);
+            }
         };
 
         // Top-right gear settings button
@@ -288,6 +295,35 @@ public partial class HomePageView : UserControl
         wrapper.Children.Add(gearButton);
 
         return wrapper;
+    }
+
+    private async Task ToggleCloudVmAsync(VmConfig vm, Button cardButton, TextBlock hintText)
+    {
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+        {
+            LoginRequiredOverlay.IsVisible = true;
+            return;
+        }
+
+        cardButton.IsEnabled = false;
+        hintText.Text = vm.IsRunning ? "Stopping..." : "Starting...";
+
+        try
+        {
+            var (success, message) = vm.IsRunning
+                ? await _cloudVmManager.StopCloudVmAsync(MainWindow.CurrentUser, vm.Name)
+                : await _cloudVmManager.StartCloudVmAsync(MainWindow.CurrentUser, vm.Name);
+
+            VmStatusText.Text = message;
+            VmStatusText.Foreground = SolidColorBrush.Parse(success ? "#2E7D32" : "#D9534F");
+            VmStatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
+
+            await LoadCloudVmsAsync();
+        }
+        finally
+        {
+            cardButton.IsEnabled = true;
+        }
     }
 
     private Control BuildCreateVmCard()
@@ -378,7 +414,7 @@ public partial class HomePageView : UserControl
         VmGridView.IsVisible = false;
         CreateVmForm.IsVisible = false;
         CreateCloudVmForm.IsVisible = true;
-        
+
         bool isEditing = existing != null;
         CloudFormTitle.Text = isEditing ? "Edit Cloud VM" : "Create New Cloud VM";
         CreateCloudVmButton.Content = isEditing ? "Save Changes" : "Create Cloud VM";
@@ -413,7 +449,7 @@ public partial class HomePageView : UserControl
         CreateCloudVmButton.IsEnabled = !isEmpty;
     }
 
-    private void CreateCloudVmButton_Click(object? sender, RoutedEventArgs e)
+    private async void CreateCloudVmButton_Click(object? sender, RoutedEventArgs e)
     {
         string name = CloudVmNameInput.Text?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(name))
@@ -439,7 +475,7 @@ public partial class HomePageView : UserControl
             });
         }
 
-        _ = SaveCloudVmsAsync();
+        await SaveCloudVmsAsync();
         ShowVmGrid(isCloud: true);
     }
 
@@ -638,7 +674,7 @@ public partial class HomePageView : UserControl
             SummaryKvm.Text = (KvmCheckBox.IsChecked ?? false) ? "Enabled" : "Disabled";
         }
     }
-    
+
     private void JonixVmTitle_Pressed(object? sender, PointerPressedEventArgs e)
     {
         _editingVm = null;
@@ -650,7 +686,7 @@ public partial class HomePageView : UserControl
         LoginRequiredOverlay.IsVisible = false;
         WelcomeText.IsVisible = true;
     }
-    
+
     private void CloudForm_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && CreateCloudVmButton.IsEnabled)
@@ -679,7 +715,7 @@ public partial class HomePageView : UserControl
             window.Content = MainWindow.StartScreenContent;
         }
     }
-    
+
     private void LoginButtonClick(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;
