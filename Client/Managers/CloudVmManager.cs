@@ -8,7 +8,7 @@ using Client.Models;
 
 namespace Client.Managers;
 
-public class CloudVmClient : IVmManager
+public class CloudVmManager : IVmManager
 {
     private const string ServerHost = "127.0.0.1";
     private const int ServerPort = 5000;
@@ -104,6 +104,61 @@ public class CloudVmClient : IVmManager
         {
             Console.WriteLine($"Error saving Cloud VMs: {ex.Message}");
             return false;
+        }
+    }
+
+    public Task<(bool Success, string Message)> StartCloudVmAsync(string username, string vmName)
+    {
+        return SendVmCommandAsync(9, username, vmName);
+    }
+
+    public Task<(bool Success, string Message)> StopCloudVmAsync(string username, string vmName)
+    {
+        return SendVmCommandAsync(10, username, vmName);
+    }
+
+    private static async Task<(bool Success, string Message)> SendVmCommandAsync(byte opcode, string username, string vmName)
+    {
+        try
+        {
+            using var ms = new MemoryStream();
+            using (var writer = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write(opcode);
+                writer.Write(username);
+                writer.Write(vmName);
+            }
+
+            byte[] payload = ms.ToArray();
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(ServerHost, ServerPort);
+
+            var stream = client.GetStream();
+            await stream.WriteAsync(payload, 0, payload.Length);
+
+            using var responseMs = new MemoryStream();
+            byte[] buffer = new byte[4096];
+            int bytesRead;
+            while ((bytesRead = await stream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                responseMs.Write(buffer, 0, bytesRead);
+            }
+
+            byte[] response = responseMs.ToArray();
+            if (response.Length == 0)
+                return (false, "Empty response from server.");
+
+            bool success = response[0] == 1;
+            string message = response.Length > 1
+                ? Encoding.UTF8.GetString(response, 1, response.Length - 1)
+                : string.Empty;
+
+            return (success, message);
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Connection error: {ex.Message}");
         }
     }
 }

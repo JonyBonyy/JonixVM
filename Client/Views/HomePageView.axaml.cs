@@ -25,7 +25,7 @@ public partial class HomePageView : UserControl
 
     private bool _showingCloud = true;
     private VmConfig? _editingVm;
-    private readonly CloudVmClient _cloudVmClient = new();
+    private readonly CloudVmManager _cloudVmManager = new();
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
 
@@ -48,7 +48,7 @@ public partial class HomePageView : UserControl
     {
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
 
-        var loaded = await _cloudVmClient.LoadCloudVmsAsync(MainWindow.CurrentUser);
+        var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
 
         _cloudVms.Clear();
         _cloudVms.AddRange(loaded);
@@ -61,7 +61,7 @@ public partial class HomePageView : UserControl
     {
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
 
-        await _cloudVmClient.SaveCloudVmsAsync(MainWindow.CurrentUser, _cloudVms);
+        await _cloudVmManager.SaveCloudVmsAsync(MainWindow.CurrentUser, _cloudVms);
     }
 
     private void InitializeHardwareLimits()
