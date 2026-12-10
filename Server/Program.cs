@@ -154,6 +154,32 @@ class Program
                         var (ok, message) = await accountManager.ResetPasswordAsync(request);
                         await SendStatusStringAsync(stream, ok, message);
                     }
+                    // Opcode 9 = Start Cloud VM
+                    else if (commandType == 9)
+                    {
+                        using var ms = new MemoryStream(buffer, 1, bytesRead - 1);
+                        using var reader = new BinaryReader(ms);
+
+                        string email = reader.ReadString();
+                        string vmName = reader.ReadString();
+
+                        var (ok, message) = await cloudVmManager.StartCloudVmAsync(email, vmName);
+                        Console.WriteLine($"Start Cloud VM '{vmName}' for '{email}': {ok} ({message})");
+                        await SendStatusStringAsync(stream, ok, message);
+                    }
+                    // Opcode 10 = Stop Cloud VM
+                    else if (commandType == 10)
+                    {
+                        using var ms = new MemoryStream(buffer, 1, bytesRead - 1);
+                        using var reader = new BinaryReader(ms);
+
+                        string email = reader.ReadString();
+                        string vmName = reader.ReadString();
+
+                        var (ok, message) = cloudVmManager.StopCloudVm(email, vmName);
+                        Console.WriteLine($"Stop Cloud VM '{vmName}' for '{email}': {ok} ({message})");
+                        await SendStatusStringAsync(stream, ok, message);
+                    }
                 }
             }
             catch (Exception ex)
