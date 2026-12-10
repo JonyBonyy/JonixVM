@@ -178,13 +178,20 @@
                           RowDefinitions="Auto, *"
                           Margin="40,80,40,40">
 
-                        <TextBlock x:Name="VmGridTitle"
-                                   Grid.Row="0"
-                                   Text="Cloud VMs"
-                                   FontSize="32"
-                                   FontWeight="Bold"
-                                   Foreground="#2A4552"
-                                   Margin="0,0,0,25" />
+                        <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,25">
+                            <TextBlock x:Name="VmGridTitle"
+                                       Text="Cloud VMs"
+                                       FontSize="32"
+                                       FontWeight="Bold"
+                                       Foreground="#2A4552" />
+
+                            <TextBlock x:Name="VmStatusText"
+                                       IsVisible="False"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="#5A7D8E"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                             <WrapPanel x:Name="VmCardsPanel"
