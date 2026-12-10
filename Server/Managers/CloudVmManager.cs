@@ -170,4 +170,46 @@ public class CloudVmManager
             return false;
         }
     }
+    public async Task<(bool Success, string Message)> StartCloudVmAsync(string username, string vmName)
+    {
+        try
+        {
+            await using var conn = new NpgsqlConnection(ConnString);
+            await conn.OpenAsync();
+
+            string query = "SELECT vm_id, name, os FROM cloud_vms WHERE username = @username AND (name = @vmName OR vm_id = @vmName) LIMIT 1;";
+            await using var cmd = new NpgsqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("username", username);
+            cmd.Parameters.AddWithValue("vmName", vmName);
+
+            await using var reader = await cmd.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+                return (false, $"Cloud VM \"{vmName}\" was not found.");
+
+            var vm = new VmConfig
+            {
+                Id = reader.GetString(0),
+                Name = reader.GetString(1),
+                IsoOrImage = reader.GetString(2),
+                IsCloud = true
+            };
+
+            return await _qemuManager.StartCloudVmAsync(username, vm);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Database Error (Start Cloud VM): {ex.Message}");
+            return (false, $"Database error: {ex.Message}");
+        }
+    }
+
+    public (bool Success, string Message) StopCloudVm(string username, string vmName)
+    {
+        return _qemuManager.StopCloudVm(username, vmName);
+    }
+
+    public void StopAllVms()
+    {
+        _qemuManager.StopAllVms();
+    }
 }
