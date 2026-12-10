@@ -2,38 +2,43 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Security;
 using System.Text;
 using System.Threading.Tasks;
 using Server.Models;
-using System.Linq;
 
 namespace Server.Managers;
 
 public class QemuManager
 {
-    private sealed record RunningVmInfo(Process Process, int RamMb, int Cores, string DiskPath);
+    private sealed record AllocatedVmInfo(int RamMb, int Cores, int VncPort);
 
-    private static readonly ConcurrentDictionary<string, RunningVmInfo> RunningVms = new();
+    private static readonly ConcurrentDictionary<string, AllocatedVmInfo> ActiveAllocations = new();
 
+    private const string LibvirtUri = "qemu:///system";
     private const int HostReservedRamMb = 4096;
     private const int HostReservedCores = 2;
     private const int MinVmRamMb = 2048;
     private const int MaxVmRamMb = 4096;
     private const long MinFreeHostDiskBytes = 5L * 1024 * 1024 * 1024; // 5 GB
-    
+
+    private readonly string _homeDir;
+    private readonly string _rootDir;
     private readonly string _baseImagesDir;
     private readonly string _instancesDir;
 
     public QemuManager()
     {
-        string homeDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string rootDir = Path.Combine(homeDir, "jonixvm-cloud");
+        _homeDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _rootDir = Path.Combine(_homeDir, "jonixvm-cloud");
 
-        _baseImagesDir = Path.Combine(rootDir, "base");
-        _instancesDir = Path.Combine(rootDir, "instances");
+        _baseImagesDir = Path.Combine(_rootDir, "base");
+        _instancesDir = Path.Combine(_rootDir, "instances");
 
         Directory.CreateDirectory(_baseImagesDir);
         Directory.CreateDirectory(_instancesDir);
+        EnsureLibvirtPermissions();
     }
 
     public static bool IsKvmAvailable()
@@ -43,18 +48,14 @@ public class QemuManager
 
     public bool IsVmRunning(string email, string vmName)
     {
-        string key = BuildVmKey(email, vmName);
-        if (!RunningVms.TryGetValue(key, out var info))
-            return false;
+        string domainName = BuildDomainName(email, vmName);
+        var (code, stdout, _) = RunVirsh("--connect", LibvirtUri, "domstate", domainName);
+        bool running = code == 0 && stdout.Trim().Equals("running", StringComparison.OrdinalIgnoreCase);
 
-        if (info.Process.HasExited)
-        {
-            RunningVms.TryRemove(key, out _);
-            info.Process.Dispose();
-            return false;
-        }
+        if (!running)
+            ActiveAllocations.TryRemove(domainName, out _);
 
-        return true;
+        return running;
     }
 
     public string GetInstanceDiskPath(string email, string vmName)
@@ -63,138 +64,123 @@ public class QemuManager
         string safeVm = SanitizeFileName(vmName);
         return Path.Combine(_instancesDir, $"{safeEmail}__{safeVm}.qcow2");
     }
-    
-    public async Task<(bool Success, string Message)> StartCloudVmAsync(string email, VmConfig vm)
+
+    public async Task<(bool Success, string Message, int VncPort)> StartCloudVmAsync(string email, VmConfig vm)
     {
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(vm.Name))
-            return (false, "Missing user email or VM name.");
+            return (false, "Missing user email or VM name.", 0);
 
         if (!IsKvmAvailable())
-            return (false, "KVM is not available (/dev/kvm was not found on the server).");
+            return (false, "KVM is not available (/dev/kvm was not found on the server).", 0);
 
-        string key = BuildVmKey(email, vm.Name);
+        string domainName = BuildDomainName(email, vm.Name);
+
         if (IsVmRunning(email, vm.Name))
-            return (true, $"\"{vm.Name}\" is already running.");
+        {
+            int existingPort = await GetVncPortAsync(domainName);
+            Console.WriteLine($"[QemuManager] {domainName} already running on VNC :{existingPort}");
+            return (true, $"\"{vm.Name}\" is already running.", existingPort);
+        }
 
         if (!TryAllocateResources(out int allocatedRamMb, out int allocatedCores, out string capacityError))
-            return (false, capacityError);
+            return (false, capacityError, 0);
 
         var (diskOk, diskOrError) = await EnsureInstanceDiskAsync(email, vm);
         if (!diskOk)
-            return (false, diskOrError);
+            return (false, diskOrError, 0);
 
-        string safeTitle = vm.Name.Replace("\"", "'");
-        string args = $"-enable-kvm -cpu host -m {allocatedRamMb} -smp {allocatedCores} " +
-                      $"-drive file=\"{diskOrError}\",format=qcow2 " +
-                      $"-vga virtio -display gtk -nic user,model=virtio-net-pci " +
-                      $"-name \"JonixVM - {safeTitle}\"";
+        EnsureLibvirtPermissions(diskOrError);
+
+        string xmlPath = Path.Combine(Path.GetTempPath(), $"{domainName}.xml");
 
         try
         {
-            var startInfo = new ProcessStartInfo
+            string xml = BuildDomainXml(domainName, diskOrError, allocatedRamMb, allocatedCores);
+            await File.WriteAllTextAsync(xmlPath, xml);
+
+            // Remove any leftover inactive domain definition so UUID/name never collides
+            await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName);
+
+            var (defineCode, _, defineErr) = await RunVirshAsync("--connect", LibvirtUri, "define", xmlPath);
+            if (defineCode != 0)
             {
-                FileName = "qemu-system-x86_64",
-                Arguments = args,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                CreateNoWindow = false
-            };
-
-            var process = new Process
-            {
-                StartInfo = startInfo,
-                EnableRaisingEvents = true
-            };
-
-            process.Exited += (_, _) =>
-            {
-                if (RunningVms.TryRemove(key, out var exitedInfo))
-                    exitedInfo.Process.Dispose();
-
-                Console.WriteLine($"[QemuManager] VM stopped: {key}");
-            };
-
-            if (!process.Start())
-                return (false, "Failed to start qemu-system-x86_64 process.");
-
-            // Wait briefly to catch immediate launch errors (missing binary, bad arguments, permissions)
-            await Task.Delay(350);
-            if (process.HasExited)
-            {
-                string stderr = await process.StandardError.ReadToEndAsync();
-                process.Dispose();
-                return (false, string.IsNullOrWhiteSpace(stderr)
-                    ? "QEMU exited immediately after launch."
-                    : $"QEMU error: {stderr.Trim()}");
+                Console.WriteLine($"[QemuManager] virsh define failed for {domainName}: {defineErr.Trim()}");
+                return (false, $"virsh define failed: {defineErr.Trim()}", 0);
             }
 
-            RunningVms[key] = new RunningVmInfo(process, allocatedRamMb, allocatedCores, diskOrError);
-            Console.WriteLine($"[QemuManager] Started {key} (PID {process.Id}, {allocatedRamMb} MB RAM, {allocatedCores} cores)");
-            return (true, $"Started \"{vm.Name}\" ({allocatedRamMb / 1024} GB RAM, {allocatedCores} cores).");
+            var (startCode, _, startErr) = await RunVirshAsync("--connect", LibvirtUri, "start", domainName);
+            if (startCode != 0)
+            {
+                await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName);
+                Console.WriteLine($"[QemuManager] virsh start failed for {domainName}: {startErr.Trim()}");
+                return (false, $"virsh start failed: {startErr.Trim()}", 0);
+            }
+
+            int vncPort = await GetVncPortAsync(domainName);
+            if (vncPort <= 0)
+            {
+                Console.WriteLine($"[QemuManager] Started {domainName}, but domdisplay returned no VNC port.");
+                return (false, "VM started, but could not determine VNC display port.", 0);
+            }
+
+            ActiveAllocations[domainName] = new AllocatedVmInfo(allocatedRamMb, allocatedCores, vncPort);
+            Console.WriteLine($"[QemuManager] Started {domainName} via libvirt ({allocatedRamMb} MB RAM, {allocatedCores} cores, VNC :{vncPort})");
+            return (true, $"Started \"{vm.Name}\" ({allocatedRamMb / 1024} GB RAM, {allocatedCores} cores).", vncPort);
         }
         catch (Exception ex)
         {
-            return (false, $"Could not launch QEMU: {ex.Message}");
+            Console.WriteLine($"[QemuManager] Exception starting {domainName}: {ex}");
+            return (false, $"Could not launch libvirt VM: {ex.Message}", 0);
+        }
+        finally
+        {
+            if (File.Exists(xmlPath))
+                File.Delete(xmlPath);
         }
     }
 
     public (bool Success, string Message) StopCloudVm(string email, string vmName)
     {
-        string key = BuildVmKey(email, vmName);
+        string domainName = BuildDomainName(email, vmName);
+        ActiveAllocations.TryRemove(domainName, out _);
 
-        if (!RunningVms.TryRemove(key, out var info))
+        if (!IsVmRunning(email, vmName))
             return (true, $"\"{vmName}\" is already stopped.");
 
-        try
-        {
-            if (!info.Process.HasExited)
-                info.Process.Kill(entireProcessTree: true);
+        var (code, _, err) = RunVirsh("--connect", LibvirtUri, "destroy", domainName);
+        if (code != 0)
+            return (false, $"Failed to stop \"{vmName}\": {err.Trim()}");
 
-            info.Process.Dispose();
-            Console.WriteLine($"[QemuManager] Stopped {key}");
-            return (true, $"Stopped \"{vmName}\".");
-        }
-        catch (Exception ex)
-        {
-            return (false, $"Failed to stop \"{vmName}\": {ex.Message}");
-        }
+        Console.WriteLine($"[QemuManager] Stopped {domainName}");
+        return (true, $"Stopped \"{vmName}\".");
     }
 
     public void StopAllVms()
     {
-        foreach (var key in RunningVms.Keys.ToList())
+        foreach (string domainName in ActiveAllocations.Keys.ToList())
         {
-            if (RunningVms.TryRemove(key, out var info))
-            {
-                try
-                {
-                    if (!info.Process.HasExited)
-                        info.Process.Kill(entireProcessTree: true);
-
-                    info.Process.Dispose();
-                }
-                catch
-                {
-                    // Best-effort cleanup on shutdown
-                }
-            }
+            ActiveAllocations.TryRemove(domainName, out _);
+            RunVirsh("--connect", LibvirtUri, "destroy", domainName);
         }
     }
-    
+
     public async Task<(bool Success, string PathOrError)> EnsureInstanceDiskAsync(string email, VmConfig vm)
     {
         string instancePath = GetInstanceDiskPath(email, vm.Name);
         if (File.Exists(instancePath))
+        {
+            EnsureLibvirtPermissions(instancePath);
             return (true, instancePath);
+        }
 
         try
         {
             var drive = new DriveInfo(_instancesDir);
-            if (drive.AvailableFreeSpace < MinFreeHostDiskBytes) 
+            if (drive.AvailableFreeSpace < MinFreeHostDiskBytes)
                 return (false, "Server storage is low (less than 5 GB free). Free up disk space before creating a new VM.");
         }
         catch
-        { 
+        {
             // Ignore drive check failure on virtual filesystems
         }
 
@@ -203,9 +189,11 @@ public class QemuManager
 
         if (!File.Exists(baseImagePath))
         {
-            return (false, 
+            return (false,
                 $"Base image \"{baseImageFile}\" not found. Place a bootable .qcow2 image at: {baseImagePath}");
         }
+
+        EnsureLibvirtPermissions();
 
         try
         {
@@ -230,6 +218,7 @@ public class QemuManager
                 return (false, $"qemu-img failed: {err.Trim()}");
             }
 
+            EnsureLibvirtPermissions(instancePath);
             return (true, instancePath);
         }
         catch (Exception ex)
@@ -242,9 +231,13 @@ public class QemuManager
     {
         StopCloudVm(email, vmName);
 
+        string domainName = BuildDomainName(email, vmName);
+        RunVirsh("--connect", LibvirtUri, "undefine", domainName);
+
         string instancePath = GetInstanceDiskPath(email, vmName);
         if (!File.Exists(instancePath))
             return;
+
         try
         {
             File.Delete(instancePath);
@@ -263,21 +256,126 @@ public class QemuManager
 
         StopCloudVm(email, oldVmName);
 
+        string oldDomain = BuildDomainName(email, oldVmName);
+        RunVirsh("--connect", LibvirtUri, "undefine", oldDomain);
+
         string oldPath = GetInstanceDiskPath(email, oldVmName);
         string newPath = GetInstanceDiskPath(email, newVmName);
-        
+
         if (!File.Exists(oldPath) || File.Exists(newPath))
             return;
 
         try
         {
             File.Move(oldPath, newPath);
+            EnsureLibvirtPermissions(newPath);
             Console.WriteLine($"[QemuManager] Renamed disk: {oldPath} -> {newPath}");
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[QemuManager] Failed to rename disk {oldPath}: {ex.Message}");
         }
+    }
+
+    private void EnsureLibvirtPermissions(string? overlayPath = null)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        try
+        {
+            foreach (string dir in new[] { _homeDir, _rootDir, _baseImagesDir, _instancesDir })
+            {
+                if (Directory.Exists(dir))
+                {
+                    var mode = File.GetUnixFileMode(dir);
+                    File.SetUnixFileMode(dir, mode | UnixFileMode.OtherExecute);
+                }
+            }
+
+            if (Directory.Exists(_baseImagesDir))
+            {
+                foreach (string baseFile in Directory.GetFiles(_baseImagesDir, "*.qcow2"))
+                {
+                    var mode = File.GetUnixFileMode(baseFile);
+                    File.SetUnixFileMode(baseFile, mode | UnixFileMode.OtherRead);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(overlayPath) && File.Exists(overlayPath))
+            {
+                var mode = File.GetUnixFileMode(overlayPath);
+                File.SetUnixFileMode(overlayPath, mode | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[QemuManager] Warning updating libvirt permissions: {ex.Message}");
+        }
+    }
+
+    private static async Task<int> GetVncPortAsync(string domainName)
+    {
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            var (code, stdout, _) = await RunVirshAsync("--connect", LibvirtUri, "domdisplay", domainName);
+            if (code == 0)
+            {
+                // virsh domdisplay prints e.g. "vnc://0.0.0.0:0" (display offset) or "vnc://0.0.0.0:5900"
+                string displayUri = stdout.Trim();
+                int colonIndex = displayUri.LastIndexOf(':');
+                if (colonIndex != -1 && int.TryParse(displayUri[(colonIndex + 1)..], out int rawDisplay))
+                {
+                    int vncPort = rawDisplay < 5900 ? 5900 + rawDisplay : rawDisplay;
+                    if (vncPort >= 5900)
+                        return vncPort;
+                }
+            }
+
+            await Task.Delay(150);
+        }
+
+        return 0;
+    }
+
+    private static string BuildDomainXml(string domainName, string overlayPath, int ramMb, int cpuCores)
+    {
+        string escapedName = SecurityElement.Escape(domainName);
+        string escapedDisk = SecurityElement.Escape(overlayPath);
+
+        return $"""
+            <domain type='kvm'>
+              <name>{escapedName}</name>
+              <memory unit='MiB'>{ramMb}</memory>
+              <vcpu placement='static'>{cpuCores}</vcpu>
+              <os>
+                <type arch='x86_64' machine='q35'>hvm</type>
+                <boot dev='hd'/>
+              </os>
+              <features>
+                <acpi/>
+                <apic/>
+              </features>
+              <cpu mode='host-passthrough'/>
+              <devices>
+                <emulator>/usr/bin/qemu-system-x86_64</emulator>
+                <disk type='file' device='disk'>
+                  <driver name='qemu' type='qcow2'/>
+                  <source file='{escapedDisk}'/>
+                  <target dev='vda' bus='virtio'/>
+                </disk>
+                <interface type='network'>
+                  <source network='default'/>
+                  <model type='virtio'/>
+                </interface>
+                <input type='tablet' bus='usb'/>
+                <graphics type='vnc' port='-1' autoport='yes' listen='0.0.0.0'/>
+                <video>
+                  <model type='virtio' heads='1'/>
+                </video>
+              </devices>
+            </domain>
+            """;
     }
 
     private static string ResolveBaseImageFilename(string osName)
@@ -291,23 +389,23 @@ public class QemuManager
             _ => $"{SanitizeFileName(osName.ToLowerInvariant())}.qcow2"
         };
     }
-    
+
     private bool TryAllocateResources(out int allocatedRamMb, out int allocatedCores, out string errorMessage)
     {
         allocatedRamMb = 0;
         allocatedCores = 0;
         errorMessage = string.Empty;
 
-        // Clean up any stale entries that exited unexpectedly before calculating free capacity
-        foreach (var kvp in RunningVms)
+        foreach (string domainName in ActiveAllocations.Keys.ToList())
         {
-            if (kvp.Value.Process.HasExited && RunningVms.TryRemove(kvp.Key, out var dead))
-                dead.Process.Dispose();
+            var (code, stdout, _) = RunVirsh("--connect", LibvirtUri, "domstate", domainName);
+            if (code != 0 || !stdout.Trim().Equals("running", StringComparison.OrdinalIgnoreCase))
+                ActiveAllocations.TryRemove(domainName, out _);
         }
 
         int totalHostRamMb = GetTotalHostRamMb();
         int usableRamPoolMb = Math.Max(0, totalHostRamMb - HostReservedRamMb);
-        int usedRamMb = RunningVms.Values.Sum(v => v.RamMb);
+        int usedRamMb = ActiveAllocations.Values.Sum(v => v.RamMb);
         int freeRamMb = usableRamPoolMb - usedRamMb;
 
         if (freeRamMb < MinVmRamMb)
@@ -316,11 +414,10 @@ public class QemuManager
             return false;
         }
 
-        // Give 4 GB when at least 8 GB remains in the pool, otherwise scale down to 2 GB
         allocatedRamMb = freeRamMb >= 8192 ? MaxVmRamMb : MinVmRamMb;
 
         int usableCoresPool = Math.Max(2, Environment.ProcessorCount - HostReservedCores);
-        int usedCores = RunningVms.Values.Sum(v => v.Cores);
+        int usedCores = ActiveAllocations.Values.Sum(v => v.Cores);
         int freeCores = Math.Max(2, usableCoresPool - usedCores);
 
         allocatedCores = freeCores >= 6 ? 4 : 2;
@@ -352,9 +449,11 @@ public class QemuManager
         return 16384; // 16 GB fallback
     }
 
-    private static string BuildVmKey(string email, string vmName)
+    private static string BuildDomainName(string email, string vmName)
     {
-        return $"{email.Trim().ToLowerInvariant()}:{vmName.Trim()}";
+        string safeEmail = SanitizeFileName(email.ToLowerInvariant());
+        string safeVm = SanitizeFileName(vmName);
+        return $"jonixvm_{safeEmail}__{safeVm}";
     }
 
     private static string SanitizeFileName(string input)
@@ -365,5 +464,49 @@ public class QemuManager
             sb.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
         }
         return sb.Length > 0 ? sb.ToString() : "vm";
+    }
+
+    private static (int ExitCode, string Stdout, string Stderr) RunVirsh(params string[] args)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "virsh",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        foreach (string arg in args)
+            psi.ArgumentList.Add(arg);
+
+        using var process = Process.Start(psi) ?? throw new Exception("Failed to start virsh.");
+        string stdout = process.StandardOutput.ReadToEnd();
+        string stderr = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        return (process.ExitCode, stdout, stderr);
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunVirshAsync(params string[] args)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "virsh",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        foreach (string arg in args)
+            psi.ArgumentList.Add(arg);
+
+        using var process = Process.Start(psi) ?? throw new Exception("Failed to start virsh.");
+        string stdout = await process.StandardOutput.ReadToEndAsync();
+        string stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        return (process.ExitCode, stdout, stderr);
     }
 }

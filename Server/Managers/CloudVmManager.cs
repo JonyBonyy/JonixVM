@@ -170,37 +170,43 @@ public class CloudVmManager
             return false;
         }
     }
-    public async Task<(bool Success, string Message)> StartCloudVmAsync(string username, string vmName)
+
+    public async Task<(bool Success, string Message, int VncPort)> StartCloudVmAsync(string email, string vmName)
     {
-        try
+        var vm = await GetCloudVmByNameAsync(email, vmName);
+        if (vm == null)
+            return (false, $"Cloud VM \"{vmName}\" was not found.", 0);
+
+        return await _qemuManager.StartCloudVmAsync(email, vm);
+    }
+
+    private async Task<VmConfig?> GetCloudVmByNameAsync(string email, string vmName)
+    {
+        byte[] data = await GetCloudVmsBytesAsync(email);
+        if (data.Length == 0)
+            return null;
+
+        using var ms = new MemoryStream(data);
+        using var reader = new BinaryReader(ms);
+
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
         {
-            await using var conn = new NpgsqlConnection(ConnString);
-            await conn.OpenAsync();
-
-            string query = "SELECT vm_id, name, os FROM cloud_vms WHERE username = @username AND (name = @vmName OR vm_id = @vmName) LIMIT 1;";
-            await using var cmd = new NpgsqlCommand(query, conn);
-            cmd.Parameters.AddWithValue("username", username);
-            cmd.Parameters.AddWithValue("vmName", vmName);
-
-            await using var reader = await cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync())
-                return (false, $"Cloud VM \"{vmName}\" was not found.");
-
             var vm = new VmConfig
             {
-                Id = reader.GetString(0),
-                Name = reader.GetString(1),
-                IsoOrImage = reader.GetString(2),
-                IsCloud = true
+                Id = reader.ReadString(),
+                Name = reader.ReadString(),
+                IsoOrImage = reader.ReadString(),
+                IsCloud = reader.ReadBoolean(),
+                IsRunning = reader.ReadBoolean(),
+                DiskPath = reader.ReadString()
             };
 
-            return await _qemuManager.StartCloudVmAsync(username, vm);
+            if (string.Equals(vm.Name, vmName, StringComparison.OrdinalIgnoreCase))
+                return vm;
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Database Error (Start Cloud VM): {ex.Message}");
-            return (false, $"Database error: {ex.Message}");
-        }
+
+        return null;
     }
 
     public (bool Success, string Message) StopCloudVm(string username, string vmName)

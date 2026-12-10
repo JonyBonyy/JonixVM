@@ -1,5 +1,9 @@
 using System;
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -10,8 +14,16 @@ namespace Client.Managers;
 
 public class CloudVmManager : IVmManager
 {
-    private const string ServerHost = "127.0.0.1";
+    private const string ServerHost = "192.168.1.166";
     private const int ServerPort = 5000;
+
+    private static readonly ConcurrentDictionary<string, Process> ActiveViewers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Raised whenever a VM starts or stops (including when the VNC window is closed or the guest OS shuts down).
+    /// Parameters: (vmName, isRunning)
+    /// </summary>
+    public static event Action<string, bool>? VmRunningStateChanged;
 
     public async Task<List<VmConfig>> LoadCloudVmsAsync(string username)
     {
@@ -112,9 +124,14 @@ public class CloudVmManager : IVmManager
         return SendVmCommandAsync(9, username, vmName);
     }
 
-    public Task<(bool Success, string Message)> StopCloudVmAsync(string username, string vmName)
+    public async Task<(bool Success, string Message)> StopCloudVmAsync(string username, string vmName)
     {
-        return SendVmCommandAsync(10, username, vmName);
+        CloseTrackedViewer(username, vmName);
+        var result = await SendVmCommandAsync(10, username, vmName);
+        if (result.Success)
+            VmRunningStateChanged?.Invoke(vmName, false);
+
+        return result;
     }
 
     private static async Task<(bool Success, string Message)> SendVmCommandAsync(byte opcode, string username, string vmName)
@@ -150,6 +167,26 @@ public class CloudVmManager : IVmManager
                 return (false, "Empty response from server.");
 
             bool success = response[0] == 1;
+
+            // Opcode 9 response format: [1 byte success][4-byte little-endian vncPort][UTF-8 message]
+            if (opcode == 9 && response.Length >= 5)
+            {
+                int vncPort = BinaryPrimitives.ReadInt32LittleEndian(response.AsSpan(1, 4));
+                string startMessage = response.Length > 5
+                    ? Encoding.UTF8.GetString(response, 5, response.Length - 5)
+                    : string.Empty;
+
+                if (success && vncPort > 0)
+                {
+                    VmRunningStateChanged?.Invoke(vmName, true);
+                    var (viewerOk, viewerError) = await LaunchAndTrackVncViewerAsync(username, vmName, ServerHost, vncPort);
+                    if (!viewerOk)
+                        return (false, $"{startMessage} — {viewerError}");
+                }
+
+                return (success, startMessage);
+            }
+
             string message = response.Length > 1
                 ? Encoding.UTF8.GetString(response, 1, response.Length - 1)
                 : string.Empty;
@@ -159,6 +196,131 @@ public class CloudVmManager : IVmManager
         catch (Exception ex)
         {
             return (false, $"Connection error: {ex.Message}");
+        }
+    }
+
+    private static async Task<(bool Success, string Error)> LaunchAndTrackVncViewerAsync(
+        string username,
+        string vmName,
+        string host,
+        int vncPort)
+    {
+        string key = BuildViewerKey(username, vmName);
+
+        // Avoid spawning duplicate VNC windows if one is already open for this VM
+        if (ActiveViewers.TryGetValue(key, out var existingProc))
+        {
+            if (!existingProc.HasExited)
+                return (true, string.Empty);
+
+            ActiveViewers.TryRemove(key, out _);
+            existingProc.Dispose();
+        }
+
+        string target = $"{host}:{vncPort}";
+
+        // 1. Try TigerVNC (vncviewer host:port)
+        var viewerResult = await TryStartViewerProcessAsync("vncviewer", target);
+
+        // 2. Fallback to virt-viewer (remote-viewer vnc://host:port)
+        if (!viewerResult.Found)
+            viewerResult = await TryStartViewerProcessAsync("remote-viewer", $"vnc://{target}");
+
+        if (!viewerResult.Found)
+            return (false, $"Install 'tigervnc' (vncviewer) or 'virt-viewer' on this PC and connect to {target}.");
+
+        if (!viewerResult.Success || viewerResult.Process == null)
+            return (false, viewerResult.Error);
+
+        ActiveViewers[key] = viewerResult.Process;
+        _ = WatchViewerExitAsync(username, vmName, key, viewerResult.Process);
+        return (true, string.Empty);
+    }
+
+    private static async Task WatchViewerExitAsync(string username, string vmName, string key, Process proc)
+    {
+        try
+        {
+            await proc.WaitForExitAsync();
+        }
+        catch
+        {
+            // Ignore process wait errors if already disposed
+        }
+        finally
+        {
+            // Only proceed if this exit wasn't already triggered by clicking "Stop VM" in the UI
+            if (ActiveViewers.TryRemove(key, out var removedProc))
+            {
+                removedProc.Dispose();
+                await SendVmCommandAsync(10, username, vmName);
+                VmRunningStateChanged?.Invoke(vmName, false);
+            }
+        }
+    }
+
+    private static void CloseTrackedViewer(string username, string vmName)
+    {
+        string key = BuildViewerKey(username, vmName);
+        if (!ActiveViewers.TryRemove(key, out var proc))
+            return;
+
+        try
+        {
+            if (!proc.HasExited)
+                proc.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // Best-effort cleanup
+        }
+        finally
+        {
+            proc.Dispose();
+        }
+    }
+
+    private static string BuildViewerKey(string username, string vmName)
+    {
+        return $"{username.Trim().ToLowerInvariant()}:{vmName.Trim()}";
+    }
+
+    private static async Task<(bool Found, bool Success, Process? Process, string Error)> TryStartViewerProcessAsync(
+        string fileName,
+        string argument)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(argument);
+
+            var proc = Process.Start(psi);
+            if (proc == null)
+                return (true, false, null, $"Failed to start {fileName}.");
+
+            await Task.Delay(400);
+            if (proc.HasExited && proc.ExitCode != 0)
+            {
+                string stderr = await proc.StandardError.ReadToEndAsync();
+                proc.Dispose();
+                return (true, false, null, $"{fileName} failed for {argument}: {stderr.Trim()}");
+            }
+
+            return (true, true, proc, string.Empty);
+        }
+        catch (Win32Exception)
+        {
+            return (false, false, null, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            return (true, false, null, ex.Message);
         }
     }
 }
