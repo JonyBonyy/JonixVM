@@ -1,8 +1,8 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Client.Managers;
 using Avalonia.Media;
+using Client.Managers;
 
 namespace Client.Views;
 
@@ -10,14 +10,32 @@ public partial class MainWindow : Window
 {
     public static object? StartScreenContent;
     public static HomePageView? SavedHomePage;
-    public static string? CurrentUser;
+
+    private static string? _currentUser;
+    public static string? CurrentUser
+    {
+        get => _currentUser;
+        set
+        {
+            _currentUser = value;
+            HomePageView.SaveSession(value);
+        }
+    }
 
     public MainWindow()
     {
         InitializeComponent();
 
-        // Save the original UI right after it loads
+        // Save the original login UI right after it loads so Log Out can return to it
         StartScreenContent = this.Content;
+
+        if (HomePageView.TryRestoreSavedSession())
+        {
+            SavedHomePage = new HomePageView();
+            SavedHomePage.UpdateAuthButton();
+            this.Content = SavedHomePage;
+            _ = SavedHomePage.LoadCloudVmsAsync();
+        }
     }
 
     private void NavigateToLogin_Click(object? sender, RoutedEventArgs e)

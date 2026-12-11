@@ -14,7 +14,7 @@ namespace Client.Managers;
 
 public class CloudVmManager : IVmManager
 {
-    private const string ServerHost = "192.168.1.166";
+    private const string ServerHost = "127.0.0.1";
     private const int ServerPort = 5000;
 
     private static readonly ConcurrentDictionary<string, Process> ActiveViewers = new(StringComparer.OrdinalIgnoreCase);

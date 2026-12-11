@@ -31,6 +31,11 @@ public partial class HomePageView : UserControl
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
 
+    private static readonly string SessionFilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "JonixVM",
+        "session.txt");
+
     private readonly DispatcherTimer _cloudStatusTimer = new()
     {
         Interval = TimeSpan.FromSeconds(2)
@@ -51,6 +56,49 @@ public partial class HomePageView : UserControl
     {
         bool isLoggedIn = !string.IsNullOrWhiteSpace(MainWindow.CurrentUser);
         AuthButton.Content = isLoggedIn ? "Log Out" : "Log In";
+    }
+
+    public static void SaveSession(string? username)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                if (File.Exists(SessionFilePath))
+                    File.Delete(SessionFilePath);
+                return;
+            }
+
+            string? dir = Path.GetDirectoryName(SessionFilePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            File.WriteAllText(SessionFilePath, username.Trim());
+        }
+        catch
+        {
+            // Ignore disk I/O errors so login still works in memory
+        }
+    }
+
+    public static bool TryRestoreSavedSession()
+    {
+        try
+        {
+            if (!File.Exists(SessionFilePath))
+                return false;
+
+            string savedUser = File.ReadAllText(SessionFilePath).Trim();
+            if (string.IsNullOrWhiteSpace(savedUser))
+                return false;
+
+            MainWindow.CurrentUser = savedUser;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // --- Cloud VM Server Sync ---
