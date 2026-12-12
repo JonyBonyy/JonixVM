@@ -14,7 +14,7 @@
             <Setter Property="Background" Value="#4B6B7A" />
         </Style>
 
-        <!-- VM Card Button Hover & Press Effects -->
+        <!-- VM & User Card Button Hover & Press Effects -->
         <Style Selector="Button.vm-card /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="White" />
             <Setter Property="BorderBrush" Value="#D5E4E8" />
@@ -173,7 +173,7 @@
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
 
-                    <!-- VM Dashboard Grid (Cloud or Local) -->
+                    <!-- Dashboard Grid (Cloud VMs, Local VMs, or Users) -->
                     <Grid x:Name="VmGridView"
                           IsVisible="False"
                           RowDefinitions="Auto, *"
@@ -202,7 +202,7 @@
 
                     <!-- New / Edit Local VM Wizard: Hidden by default -->
                     <Border x:Name="CreateVmForm"
-                            KeyDown="CloudForm_KeyDown"
+                            KeyDown="LocalForm_KeyDown"
                             IsVisible="False"
                             Width="480"
                             Height="395"
@@ -300,7 +300,6 @@
                                 <!-- STEP 2: Hardware (RAM & CPU Sliders) -->
                                 <StackPanel x:Name="Step2Panel" Spacing="16" IsVisible="False">
 
-                                    <!-- RAM Slider -->
                                     <StackPanel Spacing="4">
                                         <Grid ColumnDefinitions="*, Auto">
                                             <TextBlock Text="RAM Allocation" FontWeight="SemiBold" Foreground="#2A4552" />
@@ -315,7 +314,6 @@
                                                 ValueChanged="HardwareSlider_ValueChanged" />
                                     </StackPanel>
 
-                                    <!-- CPU Cores Slider -->
                                     <StackPanel Spacing="4">
                                         <Grid ColumnDefinitions="*, Auto">
                                             <TextBlock Text="CPU Cores" FontWeight="SemiBold" Foreground="#2A4552" />
@@ -335,7 +333,6 @@
                                 <!-- STEP 3: Storage & Network -->
                                 <StackPanel x:Name="Step3Panel" Spacing="14" IsVisible="False">
 
-                                    <!-- Virtual Disk Slider -->
                                     <StackPanel Spacing="4">
                                         <Grid ColumnDefinitions="*, Auto">
                                             <TextBlock Text="Virtual Disk Size (qcow2)" FontWeight="SemiBold" Foreground="#2A4552" />
@@ -350,7 +347,6 @@
                                                 ValueChanged="HardwareSlider_ValueChanged" />
                                     </StackPanel>
 
-                                    <!-- Network Mode -->
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="Network Mode" FontWeight="SemiBold" Foreground="#2A4552" />
                                         <ComboBox x:Name="NetworkModeCombo"
@@ -364,7 +360,6 @@
                                         </ComboBox>
                                     </StackPanel>
 
-                                    <!-- Hardware Acceleration Toggle -->
                                     <CheckBox x:Name="KvmCheckBox"
                                               Content="Enable KVM Hardware Acceleration"
                                               IsChecked="True"
@@ -470,7 +465,6 @@
 
                         <StackPanel Spacing="20">
 
-                            <!-- Form Header -->
                             <Grid ColumnDefinitions="Auto, *, Auto">
                                 <Button Grid.Column="0"
                                         Content="✕"
@@ -512,7 +506,6 @@
                                 </Panel>
                             </Grid>
 
-                            <!-- VM Name + Inline Validation -->
                             <StackPanel Spacing="6">
                                 <TextBlock Text="VM Name" FontWeight="SemiBold" Foreground="#2A4552" />
                                 <TextBox x:Name="CloudVmNameInput"
@@ -527,7 +520,6 @@
                                            IsVisible="False" />
                             </StackPanel>
 
-                            <!-- Server-Hosted OS Dropdown -->
                             <StackPanel Spacing="6">
                                 <TextBlock Text="Operating System" FontWeight="SemiBold" Foreground="#2A4552" />
                                 <ComboBox x:Name="CloudOsCombo"
@@ -542,7 +534,6 @@
                                 </ComboBox>
                             </StackPanel>
 
-                            <!-- Create / Save Button -->
                             <Button x:Name="CreateCloudVmButton"
                                     Content="Create Cloud VM"
                                     Click="CreateCloudVmButton_Click"
@@ -597,7 +588,8 @@
                     VerticalAlignment="Center">
                 <StackPanel Spacing="18">
                     <StackPanel Spacing="6">
-                        <TextBlock Text="Are you sure you want to delete this VM?"
+                        <TextBlock x:Name="DeleteConfirmTitle"
+                                   Text="Are you sure you want to delete this VM?"
                                    FontSize="18"
                                    FontWeight="Bold"
                                    Foreground="#2A4552"
@@ -606,6 +598,7 @@
                         <TextBlock x:Name="DeleteConfirmVmName"
                                    FontSize="13"
                                    Foreground="#5A7D8E"
+                                   TextWrapping="Wrap"
                                    TextAlignment="Center" />
                     </StackPanel>
 
@@ -641,6 +634,7 @@
                 </StackPanel>
             </Border>
         </Border>
+
         <!-- 5. Login Required Popup Overlay -->
         <Border x:Name="LoginRequiredOverlay"
                 IsVisible="False"
@@ -692,8 +686,7 @@
                                 Foreground="White"
                                 FontSize="15"
                                 FontWeight="Bold"
-                                CornerRadius="8"
-                                Cursor="Hand" />
+                                CornerRadius="8" />
                     </Grid>
                 </StackPanel>
             </Border>

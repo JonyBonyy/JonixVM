@@ -19,27 +19,29 @@ namespace Client.Views;
 
 public partial class HomePageView : UserControl
 {
+    private enum DashboardSection { CloudVms, LocalVms, Users }
+
     private const int TotalSteps = 4;
     private int _currentStep = 1;
     private int _maxCores;
     private long _maxRamMb;
     private long _maxDiskGb;
 
-    private bool _showingCloud = true;
+    private DashboardSection _activeSection = DashboardSection.CloudVms;
     private VmConfig? _editingVm;
+    private string? _removingUserEmail;
+
     private readonly CloudVmManager _cloudVmManager = new();
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
+    private static readonly List<string> _savedUsers = new();
 
     private static readonly string SessionFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "JonixVM",
         "session.txt");
 
-    private readonly DispatcherTimer _cloudStatusTimer = new()
-    {
-        Interval = TimeSpan.FromSeconds(2)
-    };
+    private readonly DispatcherTimer _cloudStatusTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _isPollingCloudVms;
 
     public HomePageView()
@@ -56,6 +58,9 @@ public partial class HomePageView : UserControl
     {
         bool isLoggedIn = !string.IsNullOrWhiteSpace(MainWindow.CurrentUser);
         AuthButton.Content = isLoggedIn ? "Log Out" : "Log In";
+
+        if (isLoggedIn)
+            RegisterLoggedInUser(MainWindow.CurrentUser);
     }
 
     public static void SaveSession(string? username)
@@ -69,16 +74,15 @@ public partial class HomePageView : UserControl
                 return;
             }
 
+            RegisterLoggedInUser(username);
+
             string? dir = Path.GetDirectoryName(SessionFilePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
             File.WriteAllText(SessionFilePath, username.Trim());
         }
-        catch
-        {
-            // Ignore disk I/O errors so login still works in memory
-        }
+        catch { }
     }
 
     public static bool TryRestoreSavedSession()
@@ -93,12 +97,23 @@ public partial class HomePageView : UserControl
                 return false;
 
             MainWindow.CurrentUser = savedUser;
+            RegisterLoggedInUser(savedUser);
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private static void RegisterLoggedInUser(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return;
+
+        string trimmed = email.Trim();
+        if (!_savedUsers.Any(u => string.Equals(u, trimmed, StringComparison.OrdinalIgnoreCase)))
+            _savedUsers.Add(trimmed);
     }
 
     // --- Cloud VM Server Sync ---
@@ -108,34 +123,29 @@ public partial class HomePageView : UserControl
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
 
         var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
-
         _cloudVms.Clear();
         _cloudVms.AddRange(loaded);
 
-        if (VmGridView.IsVisible && _showingCloud)
-            RenderVmCards();
+        if (VmGridView.IsVisible && _activeSection == DashboardSection.CloudVms)
+            RenderDashboardCards();
     }
 
     private async Task SaveCloudVmsAsync()
     {
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
-
         await _cloudVmManager.SaveCloudVmsAsync(MainWindow.CurrentUser, _cloudVms);
     }
 
     private async Task PollRunningCloudVmsAsync()
     {
-        if (_isPollingCloudVms) return;
-        if (TopLevel.GetTopLevel(this) == null) return;
-        if (!VmGridView.IsVisible || !_showingCloud) return;
-        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
-        if (!_cloudVms.Any(v => v.IsRunning)) return;
+        if (_isPollingCloudVms || TopLevel.GetTopLevel(this) == null) return;
+        if (!VmGridView.IsVisible || _activeSection != DashboardSection.CloudVms) return;
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser) || !_cloudVms.Any(v => v.IsRunning)) return;
 
         _isPollingCloudVms = true;
         try
         {
             var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
-
             bool changed = loaded.Count != _cloudVms.Count ||
                            loaded.Where((vm, i) =>
                                vm.Id != _cloudVms[i].Id ||
@@ -146,8 +156,7 @@ public partial class HomePageView : UserControl
             if (changed)
             {
                 bool anyStopped = _cloudVms.Any(oldVm =>
-                    oldVm.IsRunning &&
-                    loaded.Any(newVm => newVm.Name == oldVm.Name && !newVm.IsRunning));
+                    oldVm.IsRunning && loaded.Any(newVm => newVm.Name == oldVm.Name && !newVm.IsRunning));
 
                 _cloudVms.Clear();
                 _cloudVms.AddRange(loaded);
@@ -155,8 +164,8 @@ public partial class HomePageView : UserControl
                 if (anyStopped)
                     VmStatusText.IsVisible = false;
 
-                if (VmGridView.IsVisible && _showingCloud)
-                    RenderVmCards();
+                if (VmGridView.IsVisible && _activeSection == DashboardSection.CloudVms)
+                    RenderDashboardCards();
             }
         }
         finally
@@ -167,18 +176,15 @@ public partial class HomePageView : UserControl
 
     private void InitializeHardwareLimits()
     {
-        // Scan total CPU cores
         _maxCores = Environment.ProcessorCount;
         CoresSlider.Maximum = _maxCores;
         CoresSlider.Value = Math.Min(2, _maxCores);
 
-        // Scan total physical RAM in MB
         long totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         _maxRamMb = totalBytes / (1024 * 1024);
         RamSlider.Maximum = _maxRamMb;
         RamSlider.Value = Math.Min(2048, _maxRamMb);
 
-        // Scan available free disk space in GB on the root/app drive
         try
         {
             var drive = new DriveInfo(Path.GetPathRoot(AppContext.BaseDirectory) ?? "/");
@@ -191,62 +197,81 @@ public partial class HomePageView : UserControl
 
         DiskSlider.Maximum = _maxDiskGb;
         DiskSlider.Value = Math.Min(20, _maxDiskGb);
-
         UpdateHardwareLabels();
     }
 
-    private void HardwareSlider_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
-    {
-        UpdateHardwareLabels();
-    }
+    private void HardwareSlider_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e) => UpdateHardwareLabels();
 
     private void UpdateHardwareLabels()
     {
         if (RamValueText != null && RamSlider != null)
             RamValueText.Text = $"{(int)RamSlider.Value} MB / {_maxRamMb} MB";
-
         if (CoresValueText != null && CoresSlider != null)
             CoresValueText.Text = $"{(int)CoresSlider.Value} / {_maxCores} Cores";
-
         if (DiskValueText != null && DiskSlider != null)
             DiskValueText.Text = $"{(int)DiskSlider.Value} GB / {_maxDiskGb} GB free";
     }
 
-    // --- Sidebar Navigation & VM Grid ---
+    // --- Sidebar Navigation & Dashboard Grid ---
 
     private async void CloudVmsButton_Click(object? sender, RoutedEventArgs e)
     {
-        ShowVmGrid(isCloud: true);
+        ShowSection(DashboardSection.CloudVms);
         await LoadCloudVmsAsync();
     }
 
-    private void LocalVmsButton_Click(object? sender, RoutedEventArgs e)
+    private void LocalVmsButton_Click(object? sender, RoutedEventArgs e) => ShowSection(DashboardSection.LocalVms);
+
+    private void UsersButton_Click(object? sender, RoutedEventArgs e)
     {
-        ShowVmGrid(isCloud: false);
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+        {
+            LoginRequiredOverlay.IsVisible = true;
+            return;
+        }
+
+        RegisterLoggedInUser(MainWindow.CurrentUser);
+        ShowSection(DashboardSection.Users);
     }
 
-    private void CancelCreateForm_Click(object? sender, RoutedEventArgs e)
-    {
-        _editingVm = null;
-        ShowVmGrid(_showingCloud);
-    }
+    private void CancelCreateForm_Click(object? sender, RoutedEventArgs e) => ShowSection(_activeSection);
 
     private void DeleteVmButton_Click(object? sender, RoutedEventArgs e)
     {
         if (_editingVm == null) return;
-
+        _removingUserEmail = null;
+        DeleteConfirmTitle.Text = "Are you sure you want to delete this VM?";
         DeleteConfirmVmName.Text = $"\"{_editingVm.Name}\" will be permanently removed.";
+        DeleteConfirmOverlay.IsVisible = true;
+    }
+
+    private void PromptRemoveUser(string email)
+    {
+        _editingVm = null;
+        _removingUserEmail = email;
+        DeleteConfirmTitle.Text = "Are you sure you want to remove this user?";
+        DeleteConfirmVmName.Text = $"\"{email}\" will be removed from saved users.";
         DeleteConfirmOverlay.IsVisible = true;
     }
 
     private void CancelDeleteVm_Click(object? sender, RoutedEventArgs e)
     {
+        _removingUserEmail = null;
         DeleteConfirmOverlay.IsVisible = false;
     }
 
     private void ConfirmDeleteVm_Click(object? sender, RoutedEventArgs e)
     {
         DeleteConfirmOverlay.IsVisible = false;
+
+        if (_removingUserEmail != null)
+        {
+            _savedUsers.RemoveAll(u => string.Equals(u, _removingUserEmail, StringComparison.OrdinalIgnoreCase));
+            _removingUserEmail = null;
+            ShowSection(DashboardSection.Users);
+            return;
+        }
+
         if (_editingVm == null) return;
 
         bool wasCloud = _editingVm.IsCloud;
@@ -260,14 +285,14 @@ public partial class HomePageView : UserControl
             _localVms.Remove(_editingVm);
         }
 
-        _editingVm = null;
-        ShowVmGrid(isCloud: wasCloud);
+        ShowSection(wasCloud ? DashboardSection.CloudVms : DashboardSection.LocalVms);
     }
 
-    private void ShowVmGrid(bool isCloud)
+    private void ShowSection(DashboardSection section)
     {
-        _showingCloud = isCloud;
+        _activeSection = section;
         _editingVm = null;
+        _removingUserEmail = null;
 
         WelcomeText.IsVisible = false;
         CreateVmForm.IsVisible = false;
@@ -277,50 +302,125 @@ public partial class HomePageView : UserControl
         VmStatusText.IsVisible = false;
         VmGridView.IsVisible = true;
 
-        VmGridTitle.Text = isCloud ? "Cloud VMs" : "Local VMs";
-        RenderVmCards();
+        VmGridTitle.Text = section switch
+        {
+            DashboardSection.CloudVms => "Cloud VMs",
+            DashboardSection.LocalVms => "Local VMs",
+            _ => "Users"
+        };
+
+        RenderDashboardCards();
     }
 
-    private void RenderVmCards()
+    private void RenderDashboardCards()
     {
         VmCardsPanel.Children.Clear();
 
-        var vms = _showingCloud ? _cloudVms : _localVms;
-
-        foreach (var vm in vms)
+        if (_activeSection == DashboardSection.Users)
         {
-            VmCardsPanel.Children.Add(BuildVmCard(vm));
+            foreach (string userEmail in _savedUsers)
+            {
+                bool isCurrent = string.Equals(userEmail, MainWindow.CurrentUser, StringComparison.OrdinalIgnoreCase);
+
+                VmCardsPanel.Children.Add(BuildDashboardCard(
+                    title: userEmail,
+                    details: isCurrent ? "● Active User" : "Saved Account",
+                    detailsColor: isCurrent ? "#2E7D32" : "#5A7D8E",
+                    hint: isCurrent ? "✓ Signed In" : "⇄ Switch User",
+                    hintColor: isCurrent ? "#2E7D32" : "#5A7D8E",
+                    onClick: async (_, _) =>
+                    {
+                        if (isCurrent)
+                        {
+                            ShowStatus($"Already signed in as {userEmail}.", "#5A7D8E");
+                            return;
+                        }
+
+                        MainWindow.CurrentUser = userEmail;
+                        SaveSession(userEmail);
+                        UpdateAuthButton();
+                        RenderDashboardCards();
+                        ShowStatus($"Switched active user to {userEmail}.", "#2E7D32");
+                        await LoadCloudVmsAsync();
+                    },
+                    onActionClick: isCurrent ? null : () => PromptRemoveUser(userEmail),
+                    isRemoveAction: true));
+            }
+
+            VmCardsPanel.Children.Add(BuildAddCard("Add User", NavigateToLoginScreen));
+            return;
         }
 
-        // Always add the "Create VM" (+) square at the end (or first if list is empty)
-        VmCardsPanel.Children.Add(BuildCreateVmCard());
+        var vms = _activeSection == DashboardSection.CloudVms ? _cloudVms : _localVms;
+        foreach (var vm in vms)
+        {
+            string osDisplay = vm.IsCloud ? vm.IsoOrImage : Path.GetFileName(vm.IsoOrImage);
+            bool isRunning = vm.IsCloud && vm.IsRunning;
+
+            string details = vm.IsCloud
+                ? $"OS: {osDisplay}\n{(isRunning ? "● Running" : "Cloud Hosted")}"
+                : $"OS: {(string.IsNullOrWhiteSpace(osDisplay) ? "No ISO" : osDisplay)}\n{vm.Cores} Cores • {vm.RamMb} MB\n{vm.DiskGb} GB Disk";
+
+            VmCardsPanel.Children.Add(BuildDashboardCard(
+                title: string.IsNullOrWhiteSpace(vm.Name) ? "Unnamed VM" : vm.Name,
+                details: details,
+                detailsColor: isRunning ? "#2E7D32" : "#5A7D8E",
+                hint: isRunning ? "■ Stop VM" : "▶ Start VM",
+                hintColor: isRunning ? "#D9534F" : "#5A7D8E",
+                onClick: async (btn, hintText) =>
+                {
+                    if (vm.IsCloud)
+                        await ToggleCloudVmAsync(vm, btn, hintText);
+                },
+                onActionClick: () => OpenEditVmForm(vm)));
+        }
+
+        VmCardsPanel.Children.Add(BuildAddCard("Create VM", () =>
+        {
+            _editingVm = null;
+            if (_activeSection == DashboardSection.CloudVms)
+            {
+                if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+                {
+                    LoginRequiredOverlay.IsVisible = true;
+                    return;
+                }
+                OpenCloudCreateForm();
+            }
+            else
+            {
+                OpenLocalCreateForm();
+            }
+        }));
     }
 
-    private Control BuildVmCard(VmConfig vm)
+    private void ShowStatus(string message, string hexColor)
     {
-        string osDisplay = vm.IsCloud
-            ? vm.IsoOrImage
-            : Path.GetFileName(vm.IsoOrImage);
+        VmStatusText.Text = message;
+        VmStatusText.Foreground = SolidColorBrush.Parse(hexColor);
+        VmStatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
+    }
 
-        bool isCloudRunning = vm.IsCloud && vm.IsRunning;
-
-        string details = vm.IsCloud
-            ? $"OS: {osDisplay}\n{(isCloudRunning ? "● Running" : "Cloud Hosted")}"
-            : $"OS: {(string.IsNullOrWhiteSpace(osDisplay) ? "No ISO" : osDisplay)}\n{vm.Cores} Cores • {vm.RamMb} MB\n{vm.DiskGb} GB Disk";
-
-        var cardContent = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto, *, Auto")
-        };
+    private static Control BuildDashboardCard(
+        string title,
+        string details,
+        string detailsColor,
+        string hint,
+        string hintColor,
+        Func<Button, TextBlock, Task> onClick,
+        Action? onActionClick = null,
+        bool isRemoveAction = false)
+    {
+        var cardContent = new Grid { RowDefinitions = new RowDefinitions("Auto, *, Auto") };
 
         var titleText = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(vm.Name) ? "Unnamed VM" : vm.Name,
+            Text = title,
             FontSize = 18,
             FontWeight = FontWeight.Bold,
             Foreground = SolidColorBrush.Parse("#2A4552"),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 4, 34, 8) // leave room for the top-right gear icon
+            Margin = new Thickness(0, 4, onActionClick != null ? 34 : 0, 8)
         };
         Grid.SetRow(titleText, 0);
 
@@ -328,26 +428,25 @@ public partial class HomePageView : UserControl
         {
             Text = details,
             FontSize = 13,
-            Foreground = SolidColorBrush.Parse(isCloudRunning ? "#2E7D32" : "#5A7D8E"),
+            Foreground = SolidColorBrush.Parse(detailsColor),
             TextWrapping = TextWrapping.Wrap
         };
         Grid.SetRow(detailsText, 1);
 
-        var launchHint = new TextBlock
+        var hintText = new TextBlock
         {
-            Text = isCloudRunning ? "■ Stop VM" : "▶ Start VM",
+            Text = hint,
             FontSize = 13,
             FontWeight = FontWeight.SemiBold,
-            Foreground = SolidColorBrush.Parse(isCloudRunning ? "#D9534F" : "#5A7D8E"),
+            Foreground = SolidColorBrush.Parse(hintColor),
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        Grid.SetRow(launchHint, 2);
+        Grid.SetRow(hintText, 2);
 
         cardContent.Children.Add(titleText);
         cardContent.Children.Add(detailsText);
-        cardContent.Children.Add(launchHint);
+        cardContent.Children.Add(hintText);
 
-        // Main clickable VM card button
         var mainButton = new Button
         {
             Width = 210,
@@ -359,84 +458,51 @@ public partial class HomePageView : UserControl
             Content = cardContent
         };
         mainButton.Classes.Add("vm-card");
-        mainButton.Click += async (_, _) =>
-        {
-            if (vm.IsCloud)
-            {
-                await ToggleCloudVmAsync(vm, mainButton, launchHint);
-            }
-        };
+        mainButton.Click += async (_, _) => await onClick(mainButton, hintText);
 
-        // Top-right gear settings button
-        var gearButton = new Button
-        {
-            Content = "⚙",
-            Width = 32,
-            Height = 32,
-            Padding = new Thickness(0),
-            FontSize = 16,
-            Foreground = SolidColorBrush.Parse("#2A4552"),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 12, 12, 0),
-            Cursor = new Cursor(StandardCursorType.Hand)
-        };
-        gearButton.Classes.Add("card-gear");
-        gearButton.Click += (_, _) => OpenEditVmForm(vm);
-
-        var wrapper = new Panel
-        {
-            Width = 210,
-            Height = 210,
-            Margin = new Thickness(0, 0, 20, 20)
-        };
+        var wrapper = new Panel { Width = 210, Height = 210, Margin = new Thickness(0, 0, 20, 20) };
         wrapper.Children.Add(mainButton);
-        wrapper.Children.Add(gearButton);
+
+        if (onActionClick != null)
+        {
+            var actionButton = new Button
+            {
+                Width = 32,
+                Height = 32,
+                Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 12, 12, 0),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = isRemoveAction
+                    ? new PathIcon
+                    {
+                        Data = Geometry.Parse("M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19V4Z"),
+                        Width = 15,
+                        Height = 15,
+                        Foreground = SolidColorBrush.Parse("#D9534F")
+                    }
+                    : "⚙",
+                FontSize = 16,
+                Foreground = SolidColorBrush.Parse("#2A4552")
+            };
+            actionButton.Classes.Add(isRemoveAction ? "delete-vm" : "card-gear");
+            actionButton.Click += (_, _) => onActionClick();
+            wrapper.Children.Add(actionButton);
+        }
 
         return wrapper;
     }
 
-    private async Task ToggleCloudVmAsync(VmConfig vm, Button cardButton, TextBlock hintText)
+    private static Control BuildAddCard(string titleText, Action onClick)
     {
-        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
-        {
-            LoginRequiredOverlay.IsVisible = true;
-            return;
-        }
-
-        cardButton.IsEnabled = false;
-        hintText.Text = vm.IsRunning ? "Stopping..." : "Starting...";
-
-        try
-        {
-            var (success, message) = vm.IsRunning
-                ? await _cloudVmManager.StopCloudVmAsync(MainWindow.CurrentUser, vm.Name)
-                : await _cloudVmManager.StartCloudVmAsync(MainWindow.CurrentUser, vm.Name);
-
-            VmStatusText.Text = message;
-            VmStatusText.Foreground = SolidColorBrush.Parse(success ? "#2E7D32" : "#D9534F");
-            VmStatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
-
-            await LoadCloudVmsAsync();
-        }
-        finally
-        {
-            cardButton.IsEnabled = true;
-        }
-    }
-
-    private Control BuildCreateVmCard()
-    {
-        var grid = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto, *")
-        };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto, *") };
 
         var title = new TextBlock
         {
-            Text = "Create VM",
+            Text = titleText,
             FontSize = 18,
             FontWeight = FontWeight.Bold,
             Foreground = SolidColorBrush.Parse("#2A4552"),
@@ -471,41 +537,43 @@ public partial class HomePageView : UserControl
             Content = grid
         };
         button.Classes.Add("vm-card");
-
-        button.Click += (_, _) =>
-        {
-            _editingVm = null;
-            if (_showingCloud)
-            {
-                if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
-                {
-                    LoginRequiredOverlay.IsVisible = true;
-                    return;
-                }
-
-                OpenCloudCreateForm();
-            }
-            else
-            {
-                OpenLocalCreateForm();
-            }
-        };
-
+        button.Click += (_, _) => onClick();
         return button;
+    }
+
+    private async Task ToggleCloudVmAsync(VmConfig vm, Button cardButton, TextBlock hintText)
+    {
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+        {
+            LoginRequiredOverlay.IsVisible = true;
+            return;
+        }
+
+        cardButton.IsEnabled = false;
+        hintText.Text = vm.IsRunning ? "Stopping..." : "Starting...";
+
+        try
+        {
+            var (success, message) = vm.IsRunning
+                ? await _cloudVmManager.StopCloudVmAsync(MainWindow.CurrentUser, vm.Name)
+                : await _cloudVmManager.StartCloudVmAsync(MainWindow.CurrentUser, vm.Name);
+
+            ShowStatus(message, success ? "#2E7D32" : "#D9534F");
+            await LoadCloudVmsAsync();
+        }
+        finally
+        {
+            cardButton.IsEnabled = true;
+        }
     }
 
     private void OpenEditVmForm(VmConfig vm)
     {
         _editingVm = vm;
-
         if (vm.IsCloud)
-        {
             OpenCloudCreateForm(vm);
-        }
         else
-        {
             OpenLocalCreateForm(vm);
-        }
     }
 
     // --- Cloud VM Form ---
@@ -568,16 +636,11 @@ public partial class HomePageView : UserControl
         }
         else
         {
-            _cloudVms.Add(new VmConfig
-            {
-                Name = name,
-                IsoOrImage = selectedOs,
-                IsCloud = true
-            });
+            _cloudVms.Add(new VmConfig { Name = name, IsoOrImage = selectedOs, IsCloud = true });
         }
 
         await SaveCloudVmsAsync();
-        ShowVmGrid(isCloud: true);
+        ShowSection(DashboardSection.CloudVms);
     }
 
     // --- Local VM Wizard ---
@@ -636,11 +699,8 @@ public partial class HomePageView : UserControl
         }
     }
 
-    private bool IsLocalStep1Valid()
-    {
-        return !string.IsNullOrWhiteSpace(VmNameInput.Text) &&
-               !string.IsNullOrWhiteSpace(IsoPathInput.Text);
-    }
+    private bool IsLocalStep1Valid() =>
+        !string.IsNullOrWhiteSpace(VmNameInput.Text) && !string.IsNullOrWhiteSpace(IsoPathInput.Text);
 
     private async void BrowseIsoButton_Click(object? sender, RoutedEventArgs e)
     {
@@ -665,9 +725,7 @@ public partial class HomePageView : UserControl
         {
             string path = files[0].Path.LocalPath;
             if (Path.GetExtension(path).Equals(".iso", StringComparison.OrdinalIgnoreCase))
-            {
                 IsoPathInput.Text = path;
-            }
         }
     }
 
@@ -692,55 +750,54 @@ public partial class HomePageView : UserControl
         {
             _currentStep++;
             UpdateStepUI();
+            return;
+        }
+
+        string name = VmNameInput.Text?.Trim() ?? "";
+        string iso = IsoPathInput.Text ?? "";
+        int ramMb = (int)RamSlider.Value;
+        int cores = (int)CoresSlider.Value;
+        int diskGb = (int)DiskSlider.Value;
+        string network = (NetworkModeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "NAT";
+        bool useKvm = KvmCheckBox.IsChecked ?? true;
+
+        if (_editingVm != null)
+        {
+            _editingVm.Name = name;
+            _editingVm.IsoOrImage = iso;
+            _editingVm.RamMb = ramMb;
+            _editingVm.Cores = cores;
+            _editingVm.DiskGb = diskGb;
+            _editingVm.NetworkMode = network;
+            _editingVm.EnableHardwareAccel = useKvm;
         }
         else
         {
-            string name = VmNameInput.Text?.Trim() ?? "";
-            string iso = IsoPathInput.Text ?? "";
-            int ramMb = (int)RamSlider.Value;
-            int cores = (int)CoresSlider.Value;
-            int diskGb = (int)DiskSlider.Value;
-            string network = (NetworkModeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "NAT";
-            bool useKvm = KvmCheckBox.IsChecked ?? true;
-
-            if (_editingVm != null)
+            _localVms.Add(new VmConfig
             {
-                _editingVm.Name = name;
-                _editingVm.IsoOrImage = iso;
-                _editingVm.RamMb = ramMb;
-                _editingVm.Cores = cores;
-                _editingVm.DiskGb = diskGb;
-                _editingVm.NetworkMode = network;
-                _editingVm.EnableHardwareAccel = useKvm;
-            }
-            else
-            {
-                _localVms.Add(new VmConfig
-                {
-                    Name = name,
-                    IsoOrImage = iso,
-                    RamMb = ramMb,
-                    Cores = cores,
-                    DiskGb = diskGb,
-                    NetworkMode = network,
-                    EnableHardwareAccel = useKvm,
-                    IsCloud = false
-                });
-            }
-
-            ShowVmGrid(isCloud: false);
+                Name = name,
+                IsoOrImage = iso,
+                RamMb = ramMb,
+                Cores = cores,
+                DiskGb = diskGb,
+                NetworkMode = network,
+                EnableHardwareAccel = useKvm,
+                IsCloud = false
+            });
         }
+
+        ShowSection(DashboardSection.LocalVms);
     }
 
     private void UpdateStepUI()
     {
-        Step1Panel.IsVisible = (_currentStep == 1);
-        Step2Panel.IsVisible = (_currentStep == 2);
-        Step3Panel.IsVisible = (_currentStep == 3);
-        Step4Panel.IsVisible = (_currentStep == 4);
+        Step1Panel.IsVisible = _currentStep == 1;
+        Step2Panel.IsVisible = _currentStep == 2;
+        Step3Panel.IsVisible = _currentStep == 3;
+        Step4Panel.IsVisible = _currentStep == 4;
 
         StepIndicatorText.Text = $"{_currentStep} / {TotalSteps}";
-        BackStepButton.IsEnabled = (_currentStep > 1);
+        BackStepButton.IsEnabled = _currentStep > 1;
 
         if (_currentStep == 1)
         {
@@ -779,6 +836,7 @@ public partial class HomePageView : UserControl
     private void JonixVmTitle_Pressed(object? sender, PointerPressedEventArgs e)
     {
         _editingVm = null;
+        _removingUserEmail = null;
 
         VmGridView.IsVisible = false;
         CreateVmForm.IsVisible = false;
@@ -800,32 +858,21 @@ public partial class HomePageView : UserControl
             NextStepButton_Click(sender, e);
     }
 
-    private void CancelLoginRequired_Click(object? sender, RoutedEventArgs e)
-    {
-        LoginRequiredOverlay.IsVisible = false;
-    }
+    private void CancelLoginRequired_Click(object? sender, RoutedEventArgs e) => LoginRequiredOverlay.IsVisible = false;
 
     private void GoToMainWindowFromPopup_Click(object? sender, RoutedEventArgs e)
     {
         LoginRequiredOverlay.IsVisible = false;
+        NavigateToLoginScreen();
+    }
 
+    private void NavigateToLoginScreen()
+    {
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window != null)
         {
             MainWindow.SavedHomePage = this;
             window.Content = MainWindow.StartScreenContent;
-        }
-    }
-
-    private void UsersButton_Click(object? sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
-        {
-            LoginRequiredOverlay.IsVisible = true;
-        }
-        else
-        {
-            
         }
     }
 
@@ -836,6 +883,7 @@ public partial class HomePageView : UserControl
 
         if (!string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
         {
+            RegisterLoggedInUser(MainWindow.CurrentUser);
             MainWindow.CurrentUser = null;
             _cloudVms.Clear();
             MainWindow.SavedHomePage = null;
