@@ -95,10 +95,11 @@ public class QemuManager
 
         try
         {
-            string xml = BuildDomainXml(domainName, diskOrError, allocatedRamMb, allocatedCores);
+            string xml = BuildDomainXml(domainName, diskOrError, allocatedRamMb, allocatedCores, vm.IsoOrImage);
             await File.WriteAllTextAsync(xmlPath, xml);
 
-            // Remove any leftover inactive domain definition so UUID/name never collides
+            // Remove any leftover inactive domain definition (handles both UEFI NVRAM and BIOS domains)
+            await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName, "--nvram");
             await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName);
 
             var (defineCode, _, defineErr) = await RunVirshAsync("--connect", LibvirtUri, "define", xmlPath);
@@ -111,6 +112,7 @@ public class QemuManager
             var (startCode, _, startErr) = await RunVirshAsync("--connect", LibvirtUri, "start", domainName);
             if (startCode != 0)
             {
+                await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName, "--nvram");
                 await RunVirshAsync("--connect", LibvirtUri, "undefine", domainName);
                 Console.WriteLine($"[QemuManager] virsh start failed for {domainName}: {startErr.Trim()}");
                 return (false, $"virsh start failed: {startErr.Trim()}", 0);
@@ -232,6 +234,7 @@ public class QemuManager
         StopCloudVm(email, vmName);
 
         string domainName = BuildDomainName(email, vmName);
+        RunVirsh("--connect", LibvirtUri, "undefine", domainName, "--nvram");
         RunVirsh("--connect", LibvirtUri, "undefine", domainName);
 
         string instancePath = GetInstanceDiskPath(email, vmName);
@@ -257,6 +260,7 @@ public class QemuManager
         StopCloudVm(email, oldVmName);
 
         string oldDomain = BuildDomainName(email, oldVmName);
+        RunVirsh("--connect", LibvirtUri, "undefine", oldDomain, "--nvram");
         RunVirsh("--connect", LibvirtUri, "undefine", oldDomain);
 
         string oldPath = GetInstanceDiskPath(email, oldVmName);
@@ -338,10 +342,62 @@ public class QemuManager
         return 0;
     }
 
-    private static string BuildDomainXml(string domainName, string overlayPath, int ramMb, int cpuCores)
+    private static string BuildDomainXml(string domainName, string overlayPath, int ramMb, int cpuCores, string osName)
     {
         string escapedName = SecurityElement.Escape(domainName);
         string escapedDisk = SecurityElement.Escape(overlayPath);
+
+        if (IsWindowsOs(osName))
+        {
+            return $"""
+                <domain type='kvm'>
+                  <name>{escapedName}</name>
+                  <memory unit='MiB'>{ramMb}</memory>
+                  <vcpu placement='static'>{cpuCores}</vcpu>
+                  <os firmware='efi'>
+                    <type arch='x86_64' machine='q35'>hvm</type>
+                    <boot dev='hd'/>
+                  </os>
+                  <features>
+                    <acpi/>
+                    <apic/>
+                    <smm state='on'/>
+                    <hyperv mode='custom'>
+                      <relaxed state='on'/>
+                      <vapic state='on'/>
+                      <spinlocks state='on' retries='8191'/>
+                    </hyperv>
+                  </features>
+                  <cpu mode='host-passthrough'/>
+                  <clock offset='localtime'>
+                    <timer name='rtc' tickpolicy='catchup'/>
+                    <timer name='pit' tickpolicy='delay'/>
+                    <timer name='hpet' present='no'/>
+                    <timer name='hypervclock' present='yes'/>
+                  </clock>
+                  <devices>
+                    <emulator>/usr/bin/qemu-system-x86_64</emulator>
+                    <disk type='file' device='disk'>
+                      <driver name='qemu' type='qcow2'/>
+                      <source file='{escapedDisk}'/>
+                      <target dev='vda' bus='virtio'/>
+                    </disk>
+                    <interface type='network'>
+                      <source network='default'/>
+                      <model type='virtio'/>
+                    </interface>
+                    <input type='tablet' bus='usb'/>
+                    <tpm model='tpm-crb'>
+                      <backend type='emulator' version='2.0'/>
+                    </tpm>
+                    <graphics type='vnc' port='-1' autoport='yes' listen='0.0.0.0'/>
+                    <video>
+                      <model type='virtio' heads='1'/>
+                    </video>
+                  </devices>
+                </domain>
+                """;
+        }
 
         return $"""
             <domain type='kvm'>
@@ -376,6 +432,12 @@ public class QemuManager
               </devices>
             </domain>
             """;
+    }
+
+    private static bool IsWindowsOs(string? osName)
+    {
+        return !string.IsNullOrWhiteSpace(osName) &&
+               osName.Trim().Contains("windows", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ResolveBaseImageFilename(string osName)
