@@ -125,6 +125,7 @@
 
                             <Button x:Name="UsersNavButton"
                                     Content="👤 Users"
+                                    Click="UsersButton_Click"
                                     FontSize="16"
                                     FontWeight="SemiBold"
                                     HorizontalAlignment="Stretch"
@@ -658,7 +659,7 @@
                                    FontWeight="Bold"
                                    Foreground="#2A4552"
                                    TextAlignment="Center" />
-                        <TextBlock Text="You must be logged in to create a Cloud VM."
+                        <TextBlock Text="You must be logged in first."
                                    FontSize="13"
                                    Foreground="#5A7D8E"
                                    TextWrapping="Wrap"

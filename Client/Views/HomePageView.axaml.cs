@@ -817,6 +817,18 @@ public partial class HomePageView : UserControl
         }
     }
 
+    private void UsersButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
+        {
+            LoginRequiredOverlay.IsVisible = true;
+        }
+        else
+        {
+            
+        }
+    }
+
     private void LoginButtonClick(object? sender, RoutedEventArgs e)
     {
         var window = TopLevel.GetTopLevel(this) as Window;
