@@ -50,6 +50,13 @@ public partial class HomePageView : UserControl
         InitializeHardwareLimits();
         UpdateAuthButton();
 
+        AttachedToVisualTree += (_, _) =>
+        {
+            UpdateAuthButton();
+            if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
+                RenderDashboardCards();
+        };
+
         _cloudStatusTimer.Tick += async (_, _) => await PollRunningCloudVmsAsync();
         _cloudStatusTimer.Start();
     }
@@ -60,7 +67,11 @@ public partial class HomePageView : UserControl
         AuthButton.Content = isLoggedIn ? "Log Out" : "Log In";
 
         if (isLoggedIn)
+        {
             RegisterLoggedInUser(MainWindow.CurrentUser);
+            if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
+                RenderDashboardCards();
+        }
     }
 
     public static void SaveSession(string? username)
@@ -121,6 +132,10 @@ public partial class HomePageView : UserControl
     public async Task LoadCloudVmsAsync()
     {
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
+
+        RegisterLoggedInUser(MainWindow.CurrentUser);
+        if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
+            RenderDashboardCards();
 
         var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
         _cloudVms.Clear();
