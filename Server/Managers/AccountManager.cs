@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Mail;
 using System.Net.Sockets;
@@ -261,7 +262,7 @@ public class AccountManager
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
             byte[] txId = RandomNumberGenerator.GetBytes(2);
-            var packet = new System.Collections.Generic.List<byte>(64)
+            var packet = new List<byte>(64)
             {
                 txId[0], txId[1], // Transaction ID
                 0x01, 0x00,       // Standard recursive query

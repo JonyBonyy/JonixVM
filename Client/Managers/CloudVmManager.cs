@@ -207,7 +207,6 @@ public class CloudVmManager : IVmManager
     {
         string key = BuildViewerKey(username, vmName);
 
-        // Avoid spawning duplicate VNC windows if one is already open for this VM
         if (ActiveViewers.TryGetValue(key, out var existingProc))
         {
             if (!existingProc.HasExited)
@@ -219,10 +218,8 @@ public class CloudVmManager : IVmManager
 
         string target = $"{host}:{vncPort}";
 
-        // 1. Try TigerVNC (vncviewer host:port)
         var viewerResult = await TryStartViewerProcessAsync("vncviewer", target);
 
-        // 2. Fallback to virt-viewer (remote-viewer vnc://host:port)
         if (!viewerResult.Found)
             viewerResult = await TryStartViewerProcessAsync("remote-viewer", $"vnc://{target}");
 
@@ -245,11 +242,9 @@ public class CloudVmManager : IVmManager
         }
         catch
         {
-            // Ignore process wait errors if already disposed
         }
         finally
         {
-            // Only proceed if this exit wasn't already triggered by clicking "Stop VM" in the UI
             if (ActiveViewers.TryRemove(key, out var removedProc))
             {
                 removedProc.Dispose();
@@ -272,7 +267,6 @@ public class CloudVmManager : IVmManager
         }
         catch
         {
-            // Best-effort cleanup
         }
         finally
         {

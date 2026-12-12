@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         {
             _currentUser = value;
             HomePageView.SaveSession(value);
+            SavedHomePage?.RefreshUsersIfVisible();
         }
     }
 

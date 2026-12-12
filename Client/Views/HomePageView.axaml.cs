@@ -35,11 +35,14 @@ public partial class HomePageView : UserControl
     private static readonly List<VmConfig> _cloudVms = new();
     private static readonly List<VmConfig> _localVms = new();
     private static readonly List<string> _savedUsers = new();
+    private static bool _isAddingUser;
 
-    private static readonly string SessionFilePath = Path.Combine(
+    private static readonly string AppDataDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "JonixVM",
-        "session.txt");
+        "JonixVM");
+
+    private static readonly string SessionFilePath = Path.Combine(AppDataDir, "session.txt");
+    private static readonly string SavedUsersFilePath = Path.Combine(AppDataDir, "saved_users.txt");
 
     private readonly DispatcherTimer _cloudStatusTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _isPollingCloudVms;
@@ -52,9 +55,9 @@ public partial class HomePageView : UserControl
 
         AttachedToVisualTree += (_, _) =>
         {
+            _isAddingUser = false;
             UpdateAuthButton();
-            if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
-                RenderDashboardCards();
+            RefreshUsersIfVisible();
         };
 
         _cloudStatusTimer.Tick += async (_, _) => await PollRunningCloudVmsAsync();
@@ -68,10 +71,15 @@ public partial class HomePageView : UserControl
 
         if (isLoggedIn)
         {
-            RegisterLoggedInUser(MainWindow.CurrentUser);
-            if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
-                RenderDashboardCards();
+            ActivateUserGroup(MainWindow.CurrentUser);
+            RefreshUsersIfVisible();
         }
+    }
+
+    public void RefreshUsersIfVisible()
+    {
+        if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
+            RenderDashboardCards();
     }
 
     public static void SaveSession(string? username)
@@ -85,12 +93,11 @@ public partial class HomePageView : UserControl
                 return;
             }
 
-            RegisterLoggedInUser(username);
+            bool addToGroup = _isAddingUser;
+            _isAddingUser = false;
+            ActivateUserGroup(username, mergeIntoCurrentGroup: addToGroup);
 
-            string? dir = Path.GetDirectoryName(SessionFilePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
+            Directory.CreateDirectory(AppDataDir);
             File.WriteAllText(SessionFilePath, username.Trim());
         }
         catch { }
@@ -108,7 +115,6 @@ public partial class HomePageView : UserControl
                 return false;
 
             MainWindow.CurrentUser = savedUser;
-            RegisterLoggedInUser(savedUser);
             return true;
         }
         catch
@@ -117,14 +123,96 @@ public partial class HomePageView : UserControl
         }
     }
 
-    private static void RegisterLoggedInUser(string? email)
+    private static List<List<string>> LoadAllGroupsFromDisk()
+    {
+        var groups = new List<List<string>>();
+        try
+        {
+            if (!File.Exists(SavedUsersFilePath))
+                return groups;
+
+            foreach (string line in File.ReadAllLines(SavedUsersFilePath))
+            {
+                var members = line
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (members.Count > 0)
+                    groups.Add(members);
+            }
+        }
+        catch { }
+        return groups;
+    }
+
+    private static void SaveAllGroupsToDisk(List<List<string>> groups)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataDir);
+            var lines = groups
+                .Where(g => g.Count > 0)
+                .Select(g => string.Join(",", g));
+            File.WriteAllLines(SavedUsersFilePath, lines);
+        }
+        catch { }
+    }
+
+    private static void ActivateUserGroup(string? email, bool mergeIntoCurrentGroup = false)
     {
         if (string.IsNullOrWhiteSpace(email))
             return;
 
         string trimmed = email.Trim();
-        if (!_savedUsers.Any(u => string.Equals(u, trimmed, StringComparison.OrdinalIgnoreCase)))
-            _savedUsers.Add(trimmed);
+
+        if (!mergeIntoCurrentGroup &&
+            _savedUsers.Any(u => string.Equals(u, trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var groups = LoadAllGroupsFromDisk();
+        int existingIdx = groups.FindIndex(g =>
+            g.Any(u => string.Equals(u, trimmed, StringComparison.OrdinalIgnoreCase)));
+
+        if (mergeIntoCurrentGroup)
+        {
+            var merged = new List<string>(_savedUsers);
+            if (existingIdx >= 0)
+            {
+                foreach (string member in groups[existingIdx])
+                {
+                    if (!merged.Any(u => string.Equals(u, member, StringComparison.OrdinalIgnoreCase)))
+                        merged.Add(member);
+                }
+            }
+
+            if (!merged.Any(u => string.Equals(u, trimmed, StringComparison.OrdinalIgnoreCase)))
+                merged.Add(trimmed);
+
+            groups.RemoveAll(g => g.Any(member =>
+                merged.Any(m => string.Equals(m, member, StringComparison.OrdinalIgnoreCase))));
+
+            _savedUsers.Clear();
+            _savedUsers.AddRange(merged);
+            groups.Add(new List<string>(_savedUsers));
+            SaveAllGroupsToDisk(groups);
+        }
+        else
+        {
+            _savedUsers.Clear();
+            if (existingIdx >= 0)
+            {
+                _savedUsers.AddRange(groups[existingIdx]);
+            }
+            else
+            {
+                _savedUsers.Add(trimmed);
+                groups.Add(new List<string>(_savedUsers));
+                SaveAllGroupsToDisk(groups);
+            }
+        }
     }
 
     // --- Cloud VM Server Sync ---
@@ -132,10 +220,6 @@ public partial class HomePageView : UserControl
     public async Task LoadCloudVmsAsync()
     {
         if (string.IsNullOrWhiteSpace(MainWindow.CurrentUser)) return;
-
-        RegisterLoggedInUser(MainWindow.CurrentUser);
-        if (VmGridView.IsVisible && _activeSection == DashboardSection.Users)
-            RenderDashboardCards();
 
         var loaded = await _cloudVmManager.LoadCloudVmsAsync(MainWindow.CurrentUser);
         _cloudVms.Clear();
@@ -245,7 +329,7 @@ public partial class HomePageView : UserControl
             return;
         }
 
-        RegisterLoggedInUser(MainWindow.CurrentUser);
+        ActivateUserGroup(MainWindow.CurrentUser);
         ShowSection(DashboardSection.Users);
     }
 
@@ -265,7 +349,7 @@ public partial class HomePageView : UserControl
         _editingVm = null;
         _removingUserEmail = email;
         DeleteConfirmTitle.Text = "Are you sure you want to remove this user?";
-        DeleteConfirmVmName.Text = $"\"{email}\" will be removed from saved users.";
+        DeleteConfirmVmName.Text = $"\"{email}\" will be removed from saved users on this device.";
         DeleteConfirmOverlay.IsVisible = true;
     }
 
@@ -281,8 +365,17 @@ public partial class HomePageView : UserControl
 
         if (_removingUserEmail != null)
         {
-            _savedUsers.RemoveAll(u => string.Equals(u, _removingUserEmail, StringComparison.OrdinalIgnoreCase));
+            string targetEmail = _removingUserEmail;
             _removingUserEmail = null;
+
+            _savedUsers.RemoveAll(u => string.Equals(u, targetEmail, StringComparison.OrdinalIgnoreCase));
+
+            var groups = LoadAllGroupsFromDisk();
+            foreach (var group in groups)
+                group.RemoveAll(u => string.Equals(u, targetEmail, StringComparison.OrdinalIgnoreCase));
+            groups.RemoveAll(g => g.Count == 0);
+            SaveAllGroupsToDisk(groups);
+
             ShowSection(DashboardSection.Users);
             return;
         }
@@ -352,7 +445,6 @@ public partial class HomePageView : UserControl
                         }
 
                         MainWindow.CurrentUser = userEmail;
-                        SaveSession(userEmail);
                         UpdateAuthButton();
                         RenderDashboardCards();
                         ShowStatus($"Switched active user to {userEmail}.", "#2E7D32");
@@ -886,6 +978,7 @@ public partial class HomePageView : UserControl
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window != null)
         {
+            _isAddingUser = true;
             MainWindow.SavedHomePage = this;
             window.Content = MainWindow.StartScreenContent;
         }
@@ -896,9 +989,11 @@ public partial class HomePageView : UserControl
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window == null) return;
 
+        _isAddingUser = false;
+
         if (!string.IsNullOrWhiteSpace(MainWindow.CurrentUser))
         {
-            RegisterLoggedInUser(MainWindow.CurrentUser);
+            _savedUsers.Clear();
             MainWindow.CurrentUser = null;
             _cloudVms.Clear();
             MainWindow.SavedHomePage = null;
