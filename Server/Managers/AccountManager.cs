@@ -14,7 +14,9 @@ namespace Server.Managers;
 
 public class AccountManager
 {
-    private const string ConnString = "Host=localhost;Port=5432;Username=postgres;Password=1Jonix2VM3;Database=jonixvm";
+    private static readonly string ConnString =
+        Environment.GetEnvironmentVariable("JONIXVM_DB_CONN")
+        ?? throw new InvalidOperationException("JONIXVM_DB_CONN environment variable is not set.");
 
     private static readonly ConcurrentDictionary<string, (string Code, DateTime ExpiresUtc)> ResetCodes = new();
 

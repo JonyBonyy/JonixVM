@@ -6,7 +6,9 @@ namespace Server.Managers;
 
 public class DatabaseManager
 {
-    private readonly string _connectionString = "Host=localhost;Port=5432;Username=postgres;Password=1Jonix2VM3;Database=jonixvm";
+    private readonly string _connectionString =
+        Environment.GetEnvironmentVariable("JONIXVM_DB_CONN")
+        ?? throw new InvalidOperationException("JONIXVM_DB_CONN environment variable is not set.");
 
     public async Task<bool> TestConnectionAsync()
     {
